@@ -56,6 +56,7 @@ class InfinityExpansion2 : AbstractAddon(
     }
 
     override fun enable() {
+        logger.info("Maintained by wickidcow | Report issues: https://github.com/$GITHUB_USER/$GITHUB_REPO/issues")
         instance = this
 
         if (PaperLib.isSpigot() && !PaperLib.isPaper()) {
@@ -175,7 +176,7 @@ class InfinityExpansion2 : AbstractAddon(
     companion object {
 
         private const val GITHUB_USER = "wickidcow"
-        private const val GITHUB_REPO = "InfinityExpansion2"
+        private const val GITHUB_REPO = "SF_InfinityExpansion2"
         private const val GITHUB_BRANCH = "master"
         private const val AUTO_UPDATE_KEY = "auto-update"
         const val DEFAULT_LANG = "en"
