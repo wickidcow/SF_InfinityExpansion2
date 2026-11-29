@@ -56,7 +56,7 @@ class InfinityExpansion2 : AbstractAddon(
     }
 
     override fun enable() {
-        logger.info("Maintained by wickidcow | Report issues: https://github.com/$GITHUB_USER/$GITHUB_REPO/issues")
+        logger.info("✦ ♾ Loading InfinityExpansion2... ✦ | Maintained by wickidcow | Report issues: https://github.com/$GITHUB_USER/$GITHUB_REPO/issues")
         instance = this
 
         if (PaperLib.isSpigot() && !PaperLib.isPaper()) {
