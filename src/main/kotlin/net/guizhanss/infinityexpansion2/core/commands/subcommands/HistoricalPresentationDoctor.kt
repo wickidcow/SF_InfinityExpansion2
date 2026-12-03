@@ -11,6 +11,7 @@ import java.util.logging.Level
 import net.guizhanss.infinityexpansion2.InfinityExpansion2
 import net.guizhanss.infinityexpansion2.implementation.items.storage.HistoricalPresentationBackupStore
 import net.guizhanss.infinityexpansion2.implementation.items.storage.HistoricalPresentationTransaction
+import net.guizhanss.infinityexpansion2.implementation.items.storage.HistoricalPresentationSlotWrite
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -77,8 +78,9 @@ internal object HistoricalPresentationDoctor {
                 NamedTextColor.RED)
             return
         }
-        val live = player.inventory.itemInMainHand
-        if (live.type.isAir || !live.hasItemMeta()) {
+        val slot = player.inventory.heldItemSlot
+        val live = player.inventory.getItem(slot)?.clone()
+        if (live == null || live.type.isAir || !live.hasItemMeta()) {
             send(player, "Hold the old IE2 item in your MAIN hand.", NamedTextColor.YELLOW)
             return
         }
@@ -121,10 +123,11 @@ internal object HistoricalPresentationDoctor {
                 "Use /ie2 doctor compare to inspect source differences.", NamedTextColor.YELLOW)
             return
         }
-        pending[player.uniqueId] = Pending(
-            player.inventory.heldItemSlot,
-            System.currentTimeMillis() + TTL_MILLIS, tx
-        )
+        if (!HistoricalPresentationSlotWrite.matchesSelected(player.inventory, slot, tx.backup())) {
+            send(player, "Selected item changed during preview. Nothing was modified.", NamedTextColor.RED)
+            return
+        }
+        pending[player.uniqueId] = Pending(slot, System.currentTimeMillis() + TTL_MILLIS, tx)
         val generatedStorageLabels = live.itemMeta.lore() != tx.proposed().itemMeta.lore()
         send(player, "READ-ONLY preview: " + id + " x" + live.amount +
             if (generatedStorageLabels) {
@@ -152,10 +155,9 @@ internal object HistoricalPresentationDoctor {
                 NamedTextColor.RED)
             return
         }
-        val actual = player.inventory.itemInMainHand
         val expected = operation.transaction.backup()
-        if (actual != expected) {
-            pending.remove(player.uniqueId)
+        if (!HistoricalPresentationSlotWrite.matchesSelected(player.inventory, operation.originalSlot, expected)) {
+            pending.remove(player.uniqueId, operation)
             send(player, "Item contents changed since preview. Nothing was modified.",
                 NamedTextColor.RED)
             return
@@ -177,25 +179,26 @@ internal object HistoricalPresentationDoctor {
             send(player, "Backup failed; nothing modified. Inspect console.", NamedTextColor.RED)
             return
         }
-        val repaired = operation.transaction.confirm(token, actual)
-        pending.remove(player.uniqueId)
-        if (repaired == null || repaired != proposed) {
-            send(player, "Live item changed or confirmation was consumed. " +
-                "Backup retained as " + backupId + "; item unchanged.", NamedTextColor.RED)
+        // Recheck after durable backup; a stale reference or changed selection is not authorization.
+        if (!player.isOnline || operation.expiresAt <= System.currentTimeMillis()
+                || !InfinityExpansion2.configService.historicalPresentationRepairEnabled.value
+                || InfinityExpansion2.configService.lang.value.lowercase(Locale.ENGLISH) != "en"
+                || !HistoricalPresentationSlotWrite.matchesSelected(player.inventory, operation.originalSlot, expected)
+                || !pending.remove(player.uniqueId, operation)) {
+            pending.remove(player.uniqueId, operation)
+            send(player, "Live item, selection, settings or preview changed. " +
+                "Backup retained as " + backupId + "; no repair was written.", NamedTextColor.RED)
             return
         }
-        try {
-            player.inventory.setItemInMainHand(repaired)
-            if (player.inventory.itemInMainHand != proposed) {
-                throw IllegalStateException("Hotbar write did not preserve the previewed item exactly")
-            }
-        } catch (failure: Exception) {
-            // Restore the exact clone from BEFORE the attempted write.
-            player.inventory.setItemInMainHand(expected)
-            InfinityExpansion2.instance.logger.log(
-                Level.SEVERE, "IE2 historical item write failed; original was restored", failure)
-            send(player, "The repair failed; original restored. Backup: " + backupId,
-                NamedTextColor.RED)
+        val repaired = operation.transaction.confirm(token, player.inventory.getItem(operation.originalSlot))
+        if (repaired == null || repaired != proposed) {
+            send(player, "Confirmation no longer matches. Backup retained: " + backupId, NamedTextColor.RED)
+            return
+        }
+        val result = HistoricalPresentationSlotWrite.replace(
+            player.inventory, operation.originalSlot, expected, repaired)
+        if (result.status() != HistoricalPresentationSlotWrite.Status.APPLIED) {
+            reportWriteFailure(player, result, "repair", backupId)
             return
         }
         send(player, "Applied verified English presentation repair, quantity " + repaired.amount +
@@ -212,6 +215,7 @@ internal object HistoricalPresentationDoctor {
                 NamedTextColor.YELLOW)
             return
         }
+        val slot = player.inventory.heldItemSlot
         val backup = try {
             HistoricalPresentationBackupStore.load(directory(), player.uniqueId, id)
         } catch (failure: IOException) {
@@ -219,22 +223,15 @@ internal object HistoricalPresentationDoctor {
                 NamedTextColor.RED)
             return
         }
-        if (player.inventory.itemInMainHand != backup.proposed()) {
+        if (!player.isOnline || !HistoricalPresentationSlotWrite.matchesSelected(player.inventory, slot, backup.proposed())) {
             send(player, "Hold the EXACT repaired item in your main hand. " +
-                "Any changed amount, PDC, metadata or slot blocks rollback.",
-                NamedTextColor.RED)
+                "Any changed amount, PDC, metadata or selection blocks rollback.", NamedTextColor.RED)
             return
         }
-        try {
-            player.inventory.setItemInMainHand(backup.original().clone())
-            if (player.inventory.itemInMainHand != backup.original()) {
-                throw IllegalStateException("Restored item failed exact equality verification")
-            }
-        } catch (failure: Exception) {
-            InfinityExpansion2.instance.logger.log(
-                Level.SEVERE, "IE2 historical presentation rollback failed", failure)
-            send(player, "Rollback write failed. Keep the backup file and inspect console.",
-                NamedTextColor.RED)
+        val result = HistoricalPresentationSlotWrite.replace(
+            player.inventory, slot, backup.proposed(), backup.original())
+        if (result.status() != HistoricalPresentationSlotWrite.Status.APPLIED) {
+            reportWriteFailure(player, result, "rollback", id)
             return
         }
         try {
@@ -247,6 +244,21 @@ internal object HistoricalPresentationDoctor {
             send(player, "Original restored, but backup archival failed; inspect console.",
                 NamedTextColor.YELLOW)
         }
+    }
+
+    private fun reportWriteFailure(
+        player: Player, result: HistoricalPresentationSlotWrite.Outcome, action: String, backupId: UUID
+    ) {
+        result.failure()?.let {
+            InfinityExpansion2.instance.logger.log(Level.SEVERE, "IE2 historical item " + action + " failed", it)
+        }
+        val message = when (result.status()) {
+            HistoricalPresentationSlotWrite.Status.REFUSED -> "Selected item changed or could not be verified; no write."
+            HistoricalPresentationSlotWrite.Status.ORIGINAL_RETAINED -> "Attempted write failed; the original slot contents were verified."
+            HistoricalPresentationSlotWrite.Status.UNCERTAIN -> "Write failed; changed or unreadable contents were not overwritten. Inspect console and backup."
+            else -> "Unexpected successful write status."
+        }
+        send(player, message + " Backup retained: " + backupId, NamedTextColor.RED)
     }
 
     fun tab(args: Array<String>): List<String> = when (args.size) {

@@ -263,6 +263,68 @@ public final class NativeModernizationProbe extends JavaPlugin implements Listen
      * dynamically appended lore; reject a shorter English template.
      * This probe never modifies a player item or a storage ledger.
      */
+    private void checkHistoricalSlotGuard(ItemStack original, ItemStack candidate) throws Exception {
+        var foreign = original.clone();
+        foreign.editMeta(meta -> meta.getPersistentDataContainer().set(OWNER, PersistentDataType.LONG, 123L));
+        var slots = new ItemStack[9];
+        slots[2] = original.clone();
+        slots[5] = foreign.clone();
+        byte[] foreignBytes = foreign.serializeAsBytes();
+        int[] selected = {5}, writes = {0}, mode = {0};
+        var type = org.bukkit.inventory.PlayerInventory.class;
+        var inventory = (org.bukkit.inventory.PlayerInventory) java.lang.reflect.Proxy.newProxyInstance(
+            type.getClassLoader(), new Class<?>[] {type}, (proxy, method, args) -> switch (method.getName()) {
+                case "getHeldItemSlot" -> selected[0];
+                case "getItem" -> slots[(Integer) args[0]];
+                case "setItem" -> {
+                    writes[0]++;
+                    int slot = (Integer) args[0];
+                    slots[slot] = ((ItemStack) args[1]).clone();
+                    if (mode[0] == 1) slots[slot] = foreign.clone();
+                    if (mode[0] == 2 && writes[0] == 1) throw new IllegalStateException("injected write failure");
+                    yield null;
+                }
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+        var guard = Class.forName("net.guizhanss.infinityexpansion2.implementation.items.storage.HistoricalPresentationSlotWrite",
+                true, HistoricalPresentationTransaction.class.getClassLoader());
+        var replace = guard.getMethod("replace", type, int.class, ItemStack.class, ItemStack.class);
+        var result = replace.invoke(null, inventory, 2, original, candidate);
+        require(result.getClass().getMethod("status").invoke(result).toString().equals("REFUSED")
+            && writes[0] == 0 && java.util.Arrays.equals(foreignBytes, slots[5].serializeAsBytes()),
+            "native guard rejects changed selection");
+        selected[0] = 2;
+        slots[2] = foreign.clone();
+        result = replace.invoke(null, inventory, 2, original, candidate);
+        require(result.getClass().getMethod("status").invoke(result).toString().equals("REFUSED")
+            && writes[0] == 0 && java.util.Arrays.equals(foreignBytes, slots[2].serializeAsBytes()),
+            "native guard rejects changed typed owner");
+        slots[2] = original.clone();
+        mode[0] = 1;
+        result = replace.invoke(null, inventory, 2, original, candidate);
+        require(result.getClass().getMethod("status").invoke(result).toString().equals("UNCERTAIN")
+            && writes[0] == 1 && java.util.Arrays.equals(foreignBytes, slots[2].serializeAsBytes()),
+            "native failed write preserves foreign replacement");
+        slots[2] = original.clone();
+        mode[0] = 2;
+        writes[0] = 0;
+        result = replace.invoke(null, inventory, 2, original, candidate);
+        require(result.getClass().getMethod("status").invoke(result).toString().equals("ORIGINAL_RETAINED")
+            && writes[0] == 2 && java.util.Arrays.equals(original.serializeAsBytes(), slots[2].serializeAsBytes()),
+            "native own after-image can be restored");
+        mode[0] = 0;
+        result = replace.invoke(null, inventory, 2, original, candidate);
+        require(result.getClass().getMethod("status").invoke(result).toString().equals("APPLIED")
+            && java.util.Arrays.equals(candidate.serializeAsBytes(), slots[2].serializeAsBytes()),
+            "native guarded write exact candidate");
+        result = replace.invoke(null, inventory, 2, candidate, original);
+        require(result.getClass().getMethod("status").invoke(result).toString().equals("APPLIED")
+            && java.util.Arrays.equals(original.serializeAsBytes(), slots[2].serializeAsBytes())
+            && java.util.Arrays.equals(foreignBytes, slots[5].serializeAsBytes()),
+            "native reverse preserves exact original and unselected slot");
+        results.add("PASS " + phase + ": native held-slot guard and conditional recovery");
+    }
+
     private void checkNativeHistoricalChineseStorageSafety() throws Exception {
         var registered = SlimefunItem.getById("IE_STORAGE_UNIT_2");
         require(registered instanceof StorageUnit, "registered IE2 Storage Unit II exists");
@@ -280,6 +342,7 @@ public final class NativeModernizationProbe extends JavaPlugin implements Listen
             nameOnly, english, "IE_STORAGE_UNIT_2", registered.getId());
         require(preview != null, "native name-only translated storage preview exists");
         var proposed = preview.proposed();
+        checkHistoricalSlotGuard(nameOnly, proposed);
         require(proposed.getAmount() == 3, "native translated preview preserves quantity");
         require(english.getItemMeta().displayName().equals(proposed.getItemMeta().displayName()),
             "native name-only repair uses registered English name");
