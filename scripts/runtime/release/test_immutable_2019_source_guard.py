@@ -139,10 +139,10 @@ class ImmutableIE2ReleaseSourceTests(unittest.TestCase):
 
     def test_release_job_requires_native_and_source_gates(self):
         workflow = self.workflow
-        self.assertIn('VERSION: "2.0.23"', workflow)
-        self.assertIn('OUTPUT_NAME: "SF_InfinityExpansion2.0.23.jar"', workflow)
-        self.assertIn('orElse("2.0.23").get()', (ROOT / "build.gradle.kts").read_text(encoding="utf-8"))
-        self.assertEqual(4, workflow.count("-PbuildVersion=2.0.23"))
+        self.assertIn('VERSION: "2.0.24"', workflow)
+        self.assertIn('OUTPUT_NAME: "SF_InfinityExpansion2.0.24.jar"', workflow)
+        self.assertIn('orElse("2.0.24").get()', (ROOT / "build.gradle.kts").read_text(encoding="utf-8"))
+        self.assertEqual(4, workflow.count("-PbuildVersion=2.0.24"))
         publisher = workflow.split("  publish:\n    name: Publish validated immutable IE2 release", 1)[1]
         self.assertIn("needs: [compatibility, source-safety, native-runtime]", publisher)
         self.assertIn("github.event_name == 'workflow_dispatch' && inputs.publish == true", publisher)
