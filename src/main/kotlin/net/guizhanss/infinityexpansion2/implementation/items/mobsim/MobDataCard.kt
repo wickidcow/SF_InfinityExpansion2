@@ -8,7 +8,6 @@ import io.github.thebusybiscuit.slimefun4.implementation.Slimefun
 import io.github.thebusybiscuit.slimefun4.implementation.items.blocks.UnplaceableBlock
 import io.github.thebusybiscuit.slimefun4.libraries.dough.data.persistent.PersistentDataAPI
 import net.guizhanss.guizhanlib.kt.minecraft.extensions.toItem
-import net.guizhanss.guizhanlib.kt.slimefun.items.toItem
 import net.guizhanss.infinityexpansion2.InfinityExpansion2
 import net.guizhanss.infinityexpansion2.api.mobsim.MobDataCardProps
 import net.guizhanss.infinityexpansion2.core.IERegistry
@@ -49,6 +48,19 @@ class MobDataCard(
 
     internal fun guideSortKey(): MobDataCardGuideKey? =
         if (props.id.isBlank()) null else MobDataCardGuideKey.of(props.id, props.name, guideGroup)
+
+    // The public addon API eagerly loads cards during startup for compatibility.
+    // Legacy also invokes load() when its registry finalizes; late registrations
+    // can be auto-loaded before the API returns. Publish the recipe only once
+    // per registered instance, without changing its recipe, ID or output.
+    private var recipeLoaded = false
+
+    @Synchronized
+    override fun load() {
+        if (recipeLoaded || isDisabled) return
+        super.load()
+        recipeLoaded = true
+    }
 
     override fun postRegister() {
         super.postRegister()
@@ -116,9 +128,27 @@ class MobDataCard(
         fun buildOutputItem(id: String, name: String, texture: ItemStack): ItemStack = if (id.isEmpty()) {
             Material.AIR.toItem()
         } else {
-            SlimefunItemStack(
-                IEItems.MOB_DATA_CARD.itemId, buildDisplayItem(id, name, texture).toItem()
-            ).toItem()
+            // The guide variant has the mob-specific configured model. Constructing
+            // another SlimefunItemStack with the generic ID would overwrite that model;
+            // cloning that wrapper could repeat the overwrite. Keep a plain detached
+            // output with the historical generic identity and its original mob PDC.
+            val display = buildDisplayItem(id, name, texture)
+            // Allocate by material/amount instead of the ItemStack copy constructor.
+            // Paper can copy a subclass-backed delegate; cloning that delegate may
+            // reapply the variant Slimefun identity. Copy the detached metadata explicitly.
+            val output = ItemStack(display.type, display.amount)
+            val meta = display.itemMeta
+            val genericId = IEItems.MOB_DATA_CARD.itemId
+            Slimefun.getItemDataService().setItemData(meta, genericId)
+            // Preserve the old generic fallback when no variant override is configured.
+            // Never hardcode a bundled number or change the server's mapping file.
+            if (Slimefun.getItemTextureService().getModelData(display.itemId) == 0) {
+                Slimefun.getItemTextureService().setTexture(meta, genericId)
+            }
+            check(output.setItemMeta(meta)) { "Mob Data Card rejected crafted output metadata" }
+            check(Slimefun.getItemDataService().getItemData(output).orElse(null) == genericId &&
+                getMobDataId(output) == id) { "Mob Data Card rejected crafted identity" }
+            output
         }
 
         fun getMobDataId(item: ItemStack) =

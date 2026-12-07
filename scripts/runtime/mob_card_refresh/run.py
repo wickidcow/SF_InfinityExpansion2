@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import socket
+import time
 import subprocess
 import sys
 import zipfile
@@ -15,7 +17,18 @@ def main() -> int:
     for name in ("runtime", "paper-source", "core", "ie2", "java-home", "kotlin-stdlib", "kotlin-reflect"):
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument("--model-mapping-probe", action="store_true", help="isolated explicit v84 card mapping fixture")
+    parser.add_argument("--historical-ie2", type=Path, help="checksum-verified published v2.0.24 JAR for old-to-new chest restart")
+    parser.add_argument("--connected-client", type=Path, help="locked minecraft-protocol dependency directory; Paper 1.21.11 only")
     args = parser.parse_args()
+    if args.connected_client and (not args.model_mapping_probe or not (args.connected_client / 'package-lock.json').is_file()):
+        parser.error('--connected-client requires an isolated mapped fixture and locked dependency directory')
+    if args.historical_ie2:
+        if not args.model_mapping_probe or not args.historical_ie2.is_file():
+            parser.error("--historical-ie2 requires the mapped fixture and a published JAR")
+        expected = "2f710d8c00eed6efa329d1e0e5ae9ee8622f936335acfdd4c04df05a7cb39840"
+        if hashlib.sha256(args.historical_ie2.read_bytes()).hexdigest() != expected:
+            parser.error("Historical IE2 release checksum mismatch")
     for artifact in (args.core, args.ie2, args.kotlin_stdlib, args.kotlin_reflect):
         if not artifact.is_file():
             parser.error(f"Required input file is missing: {artifact}")
@@ -38,11 +51,24 @@ def main() -> int:
         shutil.copy2(artifact, target)
     plugins = runtime / "plugins"
     plugins.mkdir()
+    if args.model_mapping_probe:
+        core_data = plugins / "Slimefun"
+        core_data.mkdir()
+        (core_data / "item-models.yml").write_text(
+            "IE_MOB_DATA_CARD: 2303000\nIE_MOB_DATA_CARD_COW: 2302106\n"
+            "IE_MOB_DATA_CARD_BEE: 2302100\nIE_MOB_DATA_CARD_ZOMBIE: 2302142\n"
+            "IE_MOB_DATA_CARD_WITHER: 2302138\nIE_MOB_DATA_CARD_PIG: 0\n", encoding="utf-8"
+        )
     shutil.copy2(args.core, plugins / "Slimefun.jar")
     shutil.copy2(args.ie2, plugins / "InfinityExpansion2.jar")
     (runtime / "eula.txt").write_text("eula=true\n")
+    port = 0
+    if args.connected_client:
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
     (runtime / "server.properties").write_text(
-        "server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\nenforce-secure-profile=false\n"
+        f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nenforce-secure-profile=false\n"
         "level-type=minecraft:flat\ngenerate-structures=false\nview-distance=2\nsimulation-distance=2\n"
         "spawn-protection=0\nmax-tick-time=120000\nenable-rcon=false\nenable-query=false\nenable-status=false\n"
     )
@@ -90,29 +116,98 @@ probe_config_neutral:
         "core": args.core, "ie2": args.ie2, "server": runtime / "server.jar", "probe_source": source,
         "kotlin_stdlib": args.kotlin_stdlib, "kotlin_reflect": args.kotlin_reflect,
     }.items()}
+    if args.historical_ie2:
+        hashes["historical_ie2"] = hashlib.sha256(args.historical_ie2.read_bytes()).hexdigest()
     (runtime / "inputs.json").write_text(json.dumps(hashes, indent=2) + "\n")
     command = [str(args.java_home / "bin/java"), "-Xms256M", "-Xmx768M", "-XX:ActiveProcessorCount=2",
                "-Dterminal.jline=false", "-Dterminal.ansi=false", "-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts", "-jar", "server.jar", "--nogui"]
-    with (runtime / "console.log").open("w") as output:
-        process = subprocess.Popen(command, cwd=runtime, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-        try:
-            code = process.wait(timeout=args.timeout)
-        except subprocess.TimeoutExpired:
-            process.terminate()
+    if args.model_mapping_probe:
+        command.insert(1, "-Die2.card.model.mapping.probe=true")
+    def boot(arguments, log, connected=False):
+        client = None
+        client_log = None
+        with (runtime / log).open("w") as output:
+            process = subprocess.Popen(arguments, cwd=runtime, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
             try:
-                process.wait(timeout=20)
+                if connected:
+                    ready = plugins / "NativeMobCardRefreshProbe/connected-ready.txt"
+                    deadline = time.monotonic() + args.timeout
+                    while not ready.is_file() and process.poll() is None and time.monotonic() < deadline:
+                        time.sleep(0.1)
+                    if not ready.is_file() or process.poll() is not None:
+                        raise RuntimeError("Connected card fixture failed to become ready")
+                    client_log = (runtime / "connected-client.log").open("w")
+                    client = subprocess.Popen(
+                        ["node", str(source.with_name("connected_client.cjs")), str(port),
+                         str(args.connected_client.resolve()), str(ready.parent)],
+                        stdout=client_log, stderr=subprocess.STDOUT)
+                    if client.wait(timeout=100) != 0:
+                        raise RuntimeError("Real connected infuser client failed")
+                return process.wait(timeout=args.timeout)
             except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-            print("Native card probe timed out; inspect", runtime / "console.log")
-            return 1
+                print("Native card probe timed out; inspect", runtime / log)
+                return 1
+            finally:
+                if client is not None and client.poll() is None:
+                    client.kill()
+                    client.wait(timeout=10)
+                if client_log:
+                    client_log.close()
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+
     result = plugins / "NativeMobCardRefreshProbe/results.txt"
+    if args.historical_ie2:
+        shutil.copy2(args.historical_ie2, plugins / "InfinityExpansion2.jar")
+        seed_command = command[:]
+        seed_command.insert(1, "-Die2.card.history.seed=true")
+        seed_code = boot(seed_command, "historical-console.log")
+        if not result.is_file():
+            print("Published addon failed to save historical chest evidence")
+            return 1
+        seed_report = result.read_text()
+        print(seed_report)
+        result.rename(result.with_name("historical-results.txt"))
+        if seed_code != 0 or "failures: 0" not in seed_report or seed_report.count("PASS published addon saves historical cards in real chest") != 1:
+            return 1
+        if len(list(result.parent.glob("historical-slot-*.bin"))) != 27:
+            print("Missing historical native slot receipts")
+            return 1
+        shutil.copy2(args.ie2, plugins / "InfinityExpansion2.jar")
+        # Paper may cache remapped plugin JARs. Remove only the disposable
+        # server's cache so the second boot cannot silently reuse the old addon.
+        remapped = plugins / ".paper-remapped"
+        if remapped.is_dir():
+            shutil.rmtree(remapped)
+        command.insert(1, "-Die2.card.history.verify=true")
+    if args.connected_client:
+        command.insert(1, "-Die2.card.connected.probe=true")
+    code = boot(command, "console.log", connected=bool(args.connected_client))
     if result.exists():
         print(result.read_text())
     else:
         print("Native probe produced no result; inspect", runtime / "console.log")
         return 1
-    return 0 if code == 0 and "failures: 0" in result.read_text() else 1
+    report = result.read_text()
+    if args.historical_ie2 and report.count("PASS published addon cards survive candidate restart with exact native bytes") != 1:
+        print("Missing exact historical chest restart marker")
+        return 1
+    if args.model_mapping_probe:
+        required = ("PASS configured variant models survive generic crafted identity and registered recipes",
+                    "PASS configured variant overrides only first float and retains other model components",
+                    "PASS native infuser registered click conserves input energy and output model")
+        if any(report.count(marker) != 1 for marker in required):
+            print("Missing exact configured-model native qualification marker")
+            return 1
+    if args.connected_client and report.count("PASS actual connected inventory clicks conserve infuser inputs charge and card identity") != 1:
+        print("Missing actual connected inventory click proof")
+        return 1
+    return 0 if code == 0 and "failures: 0" in report else 1
 
 
 if __name__ == "__main__":
