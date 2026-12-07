@@ -323,7 +323,13 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
             check(registered.isSimilar(output), id + " registered output parity");
             matched++;
         }
-        check(matched == 1, id + " exactly one registered infuser recipe");
+        check(matched == 1, id + " exactly one registered infuser recipe; actual=" + matched);
+        // Reproduce the eager API/core finalization overlap deliberately: the
+        // already-published recipe must not be appended again or be replaced.
+        List<?> beforeRepeatedLoad = new ArrayList<>(recipes);
+        card.load();
+        card.load();
+        check(recipes.equals(beforeRepeatedLoad), id + " repeated load leaves recipe registry unchanged");
         check(Arrays.equals(guideBefore, card.getItem().serializeAsBytes()), id + " guide unchanged");
     }
 
