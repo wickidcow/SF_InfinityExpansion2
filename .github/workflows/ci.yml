@@ -245,12 +245,16 @@ jobs:
             --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300
       - name: Native configured v84 card model and generic recipe identity
         run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output native-input/published-2.0.24.jar https://github.com/wickidcow/SF_InfinityExpansion2/releases/download/v2.0.24/SF_InfinityExpansion2.0.24.jar
+          echo "2f710d8c00eed6efa329d1e0e5ae9ee8622f936335acfdd4c04df05a7cb39840  native-input/published-2.0.24.jar" | sha256sum -c -
           python3 scripts/runtime/mob_card_refresh/run.py \
             --runtime .native/card-models --paper-source .native/paper-cache \
             --core native-deps/Slimefun-native-core.jar --ie2 "native-input/${OUTPUT_NAME}" \
             --java-home "$JAVA_HOME" \
             --kotlin-stdlib native-deps/kotlin-stdlib-2.3.21.jar \
-            --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300 --model-mapping-probe
+            --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300 --model-mapping-probe \
+            --historical-ie2 native-input/published-2.0.24.jar
       - name: Retain native runtime evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -276,6 +280,9 @@ jobs:
             .native/card-models/console.log
             .native/card-models/plugins/Slimefun/item-models.yml
             .native/card-models/plugins/NativeMobCardRefreshProbe/results.txt
+            .native/card-models/historical-console.log
+            .native/card-models/plugins/NativeMobCardRefreshProbe/historical-results.txt
+            .native/card-models/plugins/NativeMobCardRefreshProbe/historical-slot-*.bin
           if-no-files-found: warn
           retention-days: 14
 

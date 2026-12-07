@@ -14,6 +14,10 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.Chest;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -80,7 +84,15 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
     }
 
     private void runProbe() {
+        if (Boolean.getBoolean("ie2.card.history.seed")) {
+            run("published addon saves historical cards in real chest", this::seedHistoricalChest);
+            finish();
+            return;
+        }
         if (Boolean.getBoolean("ie2.card.model.mapping.probe")) {
+            if (Boolean.getBoolean("ie2.card.history.verify")) {
+                run("published addon cards survive candidate restart with exact native bytes", this::verifyHistoricalChest);
+            }
             runModelMappingProbe();
             finish();
             return;
@@ -257,6 +269,74 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
             check(source.getItemMeta().getPersistentDataContainer().get(SF, PersistentDataType.STRING).equals("ENDERMEN_DATA_CARD"), "legacy identity unchanged");
         });
         finish();
+    }
+
+    private static final String[] HISTORY_IDS = {"cow", "bee", "zombie", "wither", "pig", "sheep"};
+
+    private Block historicalChestBlock() {
+        World world = Bukkit.getWorlds().getFirst();
+        return world.getBlockAt(0, world.getMaxHeight() - 8, 0);
+    }
+
+    private void seedHistoricalChest() throws Exception {
+        Block block = historicalChestBlock();
+        check(block.getType().isAir(), "isolated historical chest location");
+        block.setType(Material.CHEST);
+        Inventory inventory = ((Chest) block.getState()).getBlockInventory();
+        for (int i = 0; i < HISTORY_IDS.length; i++) {
+            String id = HISTORY_IDS[i];
+            MobDataCard card = Objects.requireNonNull(MobDataCard.Companion.getMobDataCard(id));
+            ItemStack output = card.getRecipeOutput();
+            check(id.equals(MobDataCard.Companion.getMobDataId(output)), id + " published recipe mob PDC");
+            check(SlimefunItem.getByItem(output) instanceof MobDataCard, id + " published recipe recognized");
+            inventory.setItem(i, output);
+            inventory.setItem(i + 9, card.getItem());
+        }
+        // An additional owner-customized card is derived from the actual published
+        // output rather than from the candidate's new constructor.
+        ItemStack old = Objects.requireNonNull(inventory.getItem(0));
+        ItemStack custom = new ItemStack(old.getType(), old.getAmount());
+        ItemMeta meta = old.getItemMeta();
+        meta.getPersistentDataContainer().set(OWNER, PersistentDataType.LONG, 9000000001L);
+        meta.getPersistentDataContainer().set(BYTES, PersistentDataType.BYTE_ARRAY, new byte[]{-1, 0, 42, 127});
+        meta.lore(List.of(Component.text("Cow"), EXTRA));
+        check(custom.setItemMeta(meta), "historical owner metadata accepted");
+        inventory.setItem(18, custom);
+        inventory.setItem(26, new ItemStack(Material.DIAMOND, 37));
+        getDataFolder().mkdirs();
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            ItemStack item = inventory.getItem(slot);
+            Files.write(getDataFolder().toPath().resolve("historical-slot-" + slot + ".bin"),
+                item == null || item.getType().isAir() ? new byte[0] : item.serializeAsBytes());
+        }
+        block.getWorld().save();
+    }
+
+    private void verifyHistoricalChest() throws Exception {
+        Block block = historicalChestBlock();
+        check(block.getType() == Material.CHEST, "historical chest persisted");
+        Inventory inventory = ((Chest) block.getState()).getBlockInventory();
+        check(inventory.getSize() == 27, "historical inventory size");
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            ItemStack item = inventory.getItem(slot);
+            byte[] expected = Files.readAllBytes(getDataFolder().toPath().resolve("historical-slot-" + slot + ".bin"));
+            byte[] actual = item == null || item.getType().isAir() ? new byte[0] : item.serializeAsBytes();
+            check(Arrays.equals(expected, actual), "historical slot " + slot + " exact bytes");
+            if (expected.length == 0 || slot == 26) continue;
+            String id = slot == 18 ? "cow" : HISTORY_IDS[slot % 9];
+            check(id.equals(MobDataCard.Companion.getMobDataId(item)), id + " historical mob identity");
+            check(SlimefunItem.getByItem(item) instanceof MobDataCard, id + " historical registry recognition");
+            // Read-only exercise of appearance refresh; it may refuse old model
+            // data as custom artwork. Never rewrite or erase historical metadata.
+            ItemStack updated = refresh(item);
+            if (updated != null) {
+                check(updated.getAmount() == item.getAmount(), id + " historical refresh quantity");
+                check(updated.getItemMeta().getPersistentDataContainer().equals(item.getItemMeta().getPersistentDataContainer()),
+                    id + " historical refresh PDC");
+            }
+            check(Arrays.equals(expected, item.serializeAsBytes()), id + " historical source unchanged");
+        }
+        check(inventory.getItem(26).getAmount() == 37, "unrelated item amount retained");
     }
 
     private void runModelMappingProbe() {

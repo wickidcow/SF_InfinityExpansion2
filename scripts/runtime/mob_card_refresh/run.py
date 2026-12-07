@@ -16,7 +16,14 @@ def main() -> int:
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--model-mapping-probe", action="store_true", help="isolated explicit v84 card mapping fixture")
+    parser.add_argument("--historical-ie2", type=Path, help="checksum-verified published v2.0.24 JAR for old-to-new chest restart")
     args = parser.parse_args()
+    if args.historical_ie2:
+        if not args.model_mapping_probe or not args.historical_ie2.is_file():
+            parser.error("--historical-ie2 requires the mapped fixture and a published JAR")
+        expected = "2f710d8c00eed6efa329d1e0e5ae9ee8622f936335acfdd4c04df05a7cb39840"
+        if hashlib.sha256(args.historical_ie2.read_bytes()).hexdigest() != expected:
+            parser.error("Historical IE2 release checksum mismatch")
     for artifact in (args.core, args.ie2, args.kotlin_stdlib, args.kotlin_reflect):
         if not artifact.is_file():
             parser.error(f"Required input file is missing: {artifact}")
@@ -99,31 +106,62 @@ probe_config_neutral:
         "core": args.core, "ie2": args.ie2, "server": runtime / "server.jar", "probe_source": source,
         "kotlin_stdlib": args.kotlin_stdlib, "kotlin_reflect": args.kotlin_reflect,
     }.items()}
+    if args.historical_ie2:
+        hashes["historical_ie2"] = hashlib.sha256(args.historical_ie2.read_bytes()).hexdigest()
     (runtime / "inputs.json").write_text(json.dumps(hashes, indent=2) + "\n")
     command = [str(args.java_home / "bin/java"), "-Xms256M", "-Xmx768M", "-XX:ActiveProcessorCount=2",
                "-Dterminal.jline=false", "-Dterminal.ansi=false", "-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts", "-jar", "server.jar", "--nogui"]
     if args.model_mapping_probe:
         command.insert(1, "-Die2.card.model.mapping.probe=true")
-    with (runtime / "console.log").open("w") as output:
-        process = subprocess.Popen(command, cwd=runtime, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-        try:
-            code = process.wait(timeout=args.timeout)
-        except subprocess.TimeoutExpired:
-            process.terminate()
+    def boot(arguments, log):
+        with (runtime / log).open("w") as output:
+            process = subprocess.Popen(arguments, cwd=runtime, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
             try:
-                process.wait(timeout=20)
+                return process.wait(timeout=args.timeout)
             except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-            print("Native card probe timed out; inspect", runtime / "console.log")
-            return 1
+                process.terminate()
+                try:
+                    process.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                print("Native card probe timed out; inspect", runtime / log)
+                return 1
+
     result = plugins / "NativeMobCardRefreshProbe/results.txt"
+    if args.historical_ie2:
+        shutil.copy2(args.historical_ie2, plugins / "InfinityExpansion2.jar")
+        seed_command = command[:]
+        seed_command.insert(1, "-Die2.card.history.seed=true")
+        seed_code = boot(seed_command, "historical-console.log")
+        if not result.is_file():
+            print("Published addon failed to save historical chest evidence")
+            return 1
+        seed_report = result.read_text()
+        print(seed_report)
+        result.rename(result.with_name("historical-results.txt"))
+        if seed_code != 0 or "failures: 0" not in seed_report or seed_report.count("PASS published addon saves historical cards in real chest") != 1:
+            return 1
+        if len(list(result.parent.glob("historical-slot-*.bin"))) != 27:
+            print("Missing historical native slot receipts")
+            return 1
+        shutil.copy2(args.ie2, plugins / "InfinityExpansion2.jar")
+        # Paper may cache remapped plugin JARs. Remove only the disposable
+        # server's cache so the second boot cannot silently reuse the old addon.
+        remapped = plugins / ".paper-remapped"
+        if remapped.is_dir():
+            shutil.rmtree(remapped)
+        command.insert(1, "-Die2.card.history.verify=true")
+    code = boot(command, "console.log")
     if result.exists():
         print(result.read_text())
     else:
         print("Native probe produced no result; inspect", runtime / "console.log")
         return 1
     report = result.read_text()
+    if args.historical_ie2 and report.count("PASS published addon cards survive candidate restart with exact native bytes") != 1:
+        print("Missing exact historical chest restart marker")
+        return 1
     if args.model_mapping_probe:
         required = ("PASS configured variant models survive generic crafted identity and registered recipes",
                     "PASS configured variant overrides only first float and retains other model components")
