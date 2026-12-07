@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import socket
+import time
 import subprocess
 import sys
 import zipfile
@@ -17,7 +19,10 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--model-mapping-probe", action="store_true", help="isolated explicit v84 card mapping fixture")
     parser.add_argument("--historical-ie2", type=Path, help="checksum-verified published v2.0.24 JAR for old-to-new chest restart")
+    parser.add_argument("--connected-client", type=Path, help="locked minecraft-protocol dependency directory; Paper 1.21.11 only")
     args = parser.parse_args()
+    if args.connected_client and (not args.model_mapping_probe or not (args.connected_client / 'package-lock.json').is_file()):
+        parser.error('--connected-client requires an isolated mapped fixture and locked dependency directory')
     if args.historical_ie2:
         if not args.model_mapping_probe or not args.historical_ie2.is_file():
             parser.error("--historical-ie2 requires the mapped fixture and a published JAR")
@@ -57,8 +62,13 @@ def main() -> int:
     shutil.copy2(args.core, plugins / "Slimefun.jar")
     shutil.copy2(args.ie2, plugins / "InfinityExpansion2.jar")
     (runtime / "eula.txt").write_text("eula=true\n")
+    port = 0
+    if args.connected_client:
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
     (runtime / "server.properties").write_text(
-        "server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\nenforce-secure-profile=false\n"
+        f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nenforce-secure-profile=false\n"
         "level-type=minecraft:flat\ngenerate-structures=false\nview-distance=2\nsimulation-distance=2\n"
         "spawn-protection=0\nmax-tick-time=120000\nenable-rcon=false\nenable-query=false\nenable-status=false\n"
     )
@@ -113,20 +123,43 @@ probe_config_neutral:
                "-Dterminal.jline=false", "-Dterminal.ansi=false", "-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts", "-jar", "server.jar", "--nogui"]
     if args.model_mapping_probe:
         command.insert(1, "-Die2.card.model.mapping.probe=true")
-    def boot(arguments, log):
+    def boot(arguments, log, connected=False):
+        client = None
+        client_log = None
         with (runtime / log).open("w") as output:
             process = subprocess.Popen(arguments, cwd=runtime, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
             try:
+                if connected:
+                    ready = plugins / "NativeMobCardRefreshProbe/connected-ready.txt"
+                    deadline = time.monotonic() + args.timeout
+                    while not ready.is_file() and process.poll() is None and time.monotonic() < deadline:
+                        time.sleep(0.1)
+                    if not ready.is_file() or process.poll() is not None:
+                        raise RuntimeError("Connected card fixture failed to become ready")
+                    client_log = (runtime / "connected-client.log").open("w")
+                    client = subprocess.Popen(
+                        ["node", str(source.with_name("connected_client.cjs")), str(port),
+                         str(args.connected_client.resolve()), str(ready.parent)],
+                        stdout=client_log, stderr=subprocess.STDOUT)
+                    if client.wait(timeout=100) != 0:
+                        raise RuntimeError("Real connected infuser client failed")
                 return process.wait(timeout=args.timeout)
             except subprocess.TimeoutExpired:
-                process.terminate()
-                try:
-                    process.wait(timeout=20)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
                 print("Native card probe timed out; inspect", runtime / log)
                 return 1
+            finally:
+                if client is not None and client.poll() is None:
+                    client.kill()
+                    client.wait(timeout=10)
+                if client_log:
+                    client_log.close()
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
 
     result = plugins / "NativeMobCardRefreshProbe/results.txt"
     if args.historical_ie2:
@@ -152,7 +185,9 @@ probe_config_neutral:
         if remapped.is_dir():
             shutil.rmtree(remapped)
         command.insert(1, "-Die2.card.history.verify=true")
-    code = boot(command, "console.log")
+    if args.connected_client:
+        command.insert(1, "-Die2.card.connected.probe=true")
+    code = boot(command, "console.log", connected=bool(args.connected_client))
     if result.exists():
         print(result.read_text())
     else:
@@ -169,6 +204,9 @@ probe_config_neutral:
         if any(report.count(marker) != 1 for marker in required):
             print("Missing exact configured-model native qualification marker")
             return 1
+    if args.connected_client and report.count("PASS actual connected inventory clicks conserve infuser inputs charge and card identity") != 1:
+        print("Missing actual connected inventory click proof")
+        return 1
     return 0 if code == 0 and "failures: 0" in report else 1
 
 

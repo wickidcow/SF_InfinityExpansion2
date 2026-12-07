@@ -10,6 +10,12 @@ import net.guizhanss.infinityexpansion2.implementation.items.mobsim.MobDataInfus
 import net.guizhanss.infinityexpansion2.utils.storage.StoredBlockLookup;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
+import org.bukkit.GameMode;
+import org.bukkit.event.Listener;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.scheduler.BukkitRunnable;
 import java.lang.reflect.Proxy;
 import java.util.UUID;
@@ -411,7 +417,9 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
                         cancel();
                         NativeMobCardRefreshProbe.this.run("native infuser registered click conserves input energy and output model",
                             () -> verifyInfuserClick(infuser, loc, menu));
-                        finish();
+                        if (Boolean.getBoolean("ie2.card.connected.probe") && failures == 0) {
+                            startConnectedInfuser(infuser, loc, menu);
+                        } else finish();
                     } catch (Throwable failure) {
                         cancel();
                         fail("physical infuser setup", failure);
@@ -421,6 +429,152 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
             }.runTaskTimer(this, 1L, 2L);
         } catch (Throwable failure) {
             fail("physical infuser setup", failure);
+            finish();
+        }
+    }
+
+    // Additional network-driven scenario; no direct handler invocation in
+    // this path. The client sends ordinary window_click packets to Paper.
+    private void startConnectedInfuser(MobDataInfuser infuser, Location loc, BlockMenu menu) throws Exception {
+        getDataFolder().mkdirs();
+        var fixture = new ConnectedInfuser(infuser, loc, menu);
+        Bukkit.getPluginManager().registerEvents(fixture, this);
+        Files.writeString(getDataFolder().toPath().resolve("connected-ready.txt"), "READY\n");
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (!fixture.finished) fixture.abort(new AssertionError("Connected infuser deadline"));
+        }, 1800L);
+    }
+
+    private final class ConnectedInfuser implements Listener {
+        private final MobDataInfuser infuser;
+        private final Location loc;
+        private final BlockMenu menu;
+        private final int[] slots;
+        private final int output, button, cost;
+        private final ItemStack[] ingredients;
+        private final ItemStack template;
+        private final byte[] templateBytes;
+        private final ItemStack obstruction = new ItemStack(Material.DIAMOND, 64);
+        private Player player;
+        private int phase;
+        private boolean awaiting, finished;
+        private byte[] successfulOutput;
+
+        ConnectedInfuser(MobDataInfuser infuser, Location loc, BlockMenu menu) {
+            this.infuser = infuser;
+            this.loc = loc;
+            this.menu = menu;
+            slots = craftingSlots(infuser, "getInputSlots");
+            int[] outputs = craftingSlots(infuser, "getOutputSlots");
+            check(outputs.length == 1 && slots.length == 9, "connected native layout");
+            output = outputs[0];
+            button = infuser.getCraftSlot();
+            cost = infuser.getEnergyConsumptionPerAction();
+            var recipe = infuser.getRecipes().stream()
+                .filter(r -> "cow".equals(MobDataCard.Companion.getMobDataId(r.getOutput())))
+                .findFirst().orElseThrow();
+            ingredients = Arrays.stream(recipe.getInput()).map(NativeMobCardRefreshProbe::detached).toArray(ItemStack[]::new);
+            template = recipe.getOutput();
+            templateBytes = template.serializeAsBytes();
+            check(cost > 0, "connected positive charge");
+        }
+
+        @EventHandler
+        public void join(PlayerJoinEvent event) {
+            Player joining = event.getPlayer();
+            if (player != null || !joining.getName().equals("IE2CardProbe") || joining.getAddress() == null
+                    || !joining.getAddress().getAddress().isLoopbackAddress()) {
+                joining.kickPlayer("Disposable loopback fixture only");
+                return;
+            }
+            player = joining;
+            player.setOp(true);
+            player.setGameMode(GameMode.SURVIVAL);
+            player.setInvulnerable(true);
+            player.setGravity(false);
+            player.teleport(loc.clone().add(0.5, 0, 2.5));
+            Bukkit.getScheduler().runTaskLater(NativeMobCardRefreshProbe.this, () -> {
+                try {
+                    check(player.isOnline(), "real player online");
+                    for (int i = 0; i < slots.length; i++) menu.replaceExistingItem(slots[i], detached(ingredients[i]));
+                    menu.replaceExistingItem(output, null);
+                    infuser.setCharge(loc, 0L);
+                    menu.open(player);
+                    Bukkit.getScheduler().runTaskLater(NativeMobCardRefreshProbe.this, this::signal, 10L);
+                } catch (Throwable failure) { abort(failure); }
+            }, 20L);
+        }
+
+        private void signal() {
+            try {
+                check(player.isOnline() && player.getOpenInventory().getTopInventory().getHolder() == menu,
+                    "real player viewing authoritative block menu");
+                check(!awaiting, "one outstanding click phase");
+                awaiting = true;
+                Files.writeString(getDataFolder().toPath().resolve("connected-phase.txt"), phase + ":" + button + "\n");
+            } catch (Throwable failure) { abort(failure); }
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+        public void click(InventoryClickEvent event) {
+            if (finished || event.getWhoClicked() != player) return;
+            try {
+                check(awaiting && event.getRawSlot() == button
+                    && event.getView().getTopInventory().getHolder() == menu,
+                    "expected connected button event and menu");
+                awaiting = false;
+                check(event.isCancelled(), "registered machine button prevented ordinary pickup");
+                Bukkit.getScheduler().runTask(NativeMobCardRefreshProbe.this, this::verifyPhase);
+            } catch (Throwable failure) { abort(failure); }
+        }
+
+        private void verifyPhase() {
+            if (finished) return;
+            try {
+                check(player.isOnline(), "connected player retained");
+                check(Arrays.equals(templateBytes, template.serializeAsBytes()), "connected recipe template unchanged");
+                if (phase == 0) {
+                    verifyInfuserInputs(menu, slots, ingredients, "connected no power");
+                    check(detached(menu.getItemInSlot(output)) == null && infuser.getChargeLong(loc) == 0,
+                        "connected no-power refusal");
+                    menu.replaceExistingItem(output, obstruction.clone());
+                    infuser.setCharge(loc, (long) cost);
+                } else if (phase == 1) {
+                    verifyInfuserInputs(menu, slots, ingredients, "connected blocked output");
+                    check(obstruction.equals(menu.getItemInSlot(output)) && infuser.getChargeLong(loc) == cost,
+                        "connected blocked output refusal");
+                    menu.replaceExistingItem(output, null);
+                } else if (phase == 2) {
+                    ItemStack made = menu.getItemInSlot(output);
+                    check(made != null, "connected crafted output");
+                    verifyOutputIdentity(made, "cow", Material.IRON_CHESTPLATE, 2302106, "connected output");
+                    check(made.isSimilar(template), "connected recipe exact metadata");
+                    verifyInfuserInputs(menu, slots, new ItemStack[slots.length], "connected consumed inputs");
+                    check(infuser.getChargeLong(loc) == 0, "connected exact charge debit");
+                    successfulOutput = made.serializeAsBytes();
+                    infuser.setCharge(loc, (long) cost);
+                } else if (phase == 3) {
+                    verifyInfuserInputs(menu, slots, new ItemStack[slots.length], "connected repeat inputs");
+                    check(Arrays.equals(successfulOutput, menu.getItemInSlot(output).serializeAsBytes())
+                        && infuser.getChargeLong(loc) == cost, "connected repeat cannot duplicate or drain energy");
+                    finished = true;
+                    results.add("PASS actual connected inventory clicks conserve infuser inputs charge and card identity");
+                    Files.writeString(getDataFolder().toPath().resolve("connected-complete.txt"), "PASS\n");
+                    player.closeInventory();
+                    Bukkit.getScheduler().runTaskLater(NativeMobCardRefreshProbe.this,
+                        NativeMobCardRefreshProbe.this::finish, 20L);
+                    return;
+                } else throw new AssertionError("Unexpected connected phase");
+                phase++;
+                // Give the real client time to observe the updated container state.
+                Bukkit.getScheduler().runTaskLater(NativeMobCardRefreshProbe.this, this::signal, 5L);
+            } catch (Throwable failure) { abort(failure); }
+        }
+
+        private void abort(Throwable failure) {
+            if (finished) return;
+            finished = true;
+            fail("connected infuser", failure);
             finish();
         }
     }
