@@ -4,6 +4,15 @@ import io.github.thebusybiscuit.slimefun4.api.SlimefunAddon;
 import io.github.thebusybiscuit.slimefun4.api.items.SlimefunItem;
 import io.github.thebusybiscuit.slimefun4.implementation.Slimefun;
 import kotlin.Pair;
+import me.mrCookieSlime.CSCoreLibPlugin.general.Inventory.ClickAction;
+import me.mrCookieSlime.Slimefun.api.inventory.BlockMenu;
+import net.guizhanss.infinityexpansion2.implementation.items.mobsim.MobDataInfuser;
+import net.guizhanss.infinityexpansion2.utils.storage.StoredBlockLookup;
+import org.bukkit.Location;
+import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitRunnable;
+import java.lang.reflect.Proxy;
+import java.util.UUID;
 import net.guizhanss.infinityexpansion2.api.InfinityExpansion2API;
 import net.guizhanss.infinityexpansion2.api.mobsim.MobDataCardProps;
 import net.guizhanss.infinityexpansion2.core.migration.LegacyItemMigrator;
@@ -94,7 +103,7 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
                 run("published addon cards survive candidate restart with exact native bytes", this::verifyHistoricalChest);
             }
             runModelMappingProbe();
-            finish();
+            startPhysicalInfuserProbe();
             return;
         }
         run("registered guide and crafted output categories", () -> {
@@ -373,6 +382,156 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
             check(actual.getStrings().equals(List.of("owner-model")), "model strings preserved");
             check(Arrays.equals(before, source.serializeAsBytes()), "original supplied texture unchanged");
         });
+    }
+
+    // Run the actual registered craft-button callback against a persisted native
+    // block menu, not the private craft method or a simulated inventory. The
+    // player interface is a permissive proxy, not a connected Minecraft client.
+    private void startPhysicalInfuserProbe() {
+        try {
+            var registered = SlimefunItem.getById("IE_MOB_DATA_INFUSER");
+            check(registered instanceof MobDataInfuser, "real infuser registered");
+            MobDataInfuser infuser = (MobDataInfuser) registered;
+            Location loc = new Location(Bukkit.getWorlds().getFirst(), 16, 100, 16);
+            loc.getChunk().load();
+            check(!StoredBlockLookup.hasBlockInfo(loc), "fresh isolated infuser location");
+            loc.getBlock().setType(infuser.getItem().getType());
+            var controller = Slimefun.getDatabaseManager().getBlockDataController();
+            var data = controller.createBlock(loc, infuser.getId());
+            if (!data.isDataLoaded()) controller.loadBlockData(data);
+            new BukkitRunnable() {
+                private int attempts;
+                @Override public void run() {
+                    try {
+                        BlockMenu menu = StoredBlockLookup.getInventory(loc);
+                        if (menu == null) {
+                            if (++attempts < 100) return;
+                            throw new AssertionError("persisted infuser menu did not load");
+                        }
+                        cancel();
+                        NativeMobCardRefreshProbe.this.run("native infuser registered click conserves input energy and output model",
+                            () -> verifyInfuserClick(infuser, loc, menu));
+                        finish();
+                    } catch (Throwable failure) {
+                        cancel();
+                        fail("physical infuser setup", failure);
+                        finish();
+                    }
+                }
+            }.runTaskTimer(this, 1L, 2L);
+        } catch (Throwable failure) {
+            fail("physical infuser setup", failure);
+            finish();
+        }
+    }
+
+    private static ItemStack detached(ItemStack source) {
+        if (source == null || source.getType().isAir() || source.getAmount() == 0) return null;
+        ItemStack copy = new ItemStack(source.getType(), source.getAmount());
+        if (source.hasItemMeta() && !copy.setItemMeta(source.getItemMeta())) {
+            throw new AssertionError("native stack rejected recipe metadata");
+        }
+        return copy;
+    }
+
+    private void verifyInfuserClick(MobDataInfuser infuser, Location loc, BlockMenu menu) {
+        check(infuser.getId().equals(StoredBlockLookup.getId(loc)), "native block record identity");
+        check(menu == Slimefun.getDatabaseManager().getBlockDataController().getBlockData(loc).getBlockMenu(),
+            "authoritative database block menu");
+        int[] slots = infuser.getInputSlots();
+        int outputSlot = infuser.getOutputSlots()[0];
+        int button = infuser.getCraftSlot();
+        var handler = menu.getMenuClickHandler(button);
+        check(slots.length == 9 && handler != null, "registered nine-slot infuser and actual craft handler");
+        Player player = infuserPlayer(loc);
+        int cost = infuser.getEnergyConsumptionPerAction();
+        check(cost > 0, "positive configured energy cost");
+        String[] ids = {"cow", "bee", "zombie", "wither", "pig", "sheep"};
+        Material[] materials = {Material.IRON_CHESTPLATE, Material.COPPER_CHESTPLATE,
+            Material.DIAMOND_CHESTPLATE, Material.NETHERITE_CHESTPLATE,
+            Material.IRON_CHESTPLATE, Material.IRON_CHESTPLATE};
+        int[] models = {2302106, 2302100, 2302142, 2302138, 2303000, 2303000};
+        for (int n = 0; n < ids.length; n++) {
+            String id = ids[n];
+            var recipe = infuser.getRecipes().stream()
+                .filter(r -> id.equals(MobDataCard.Companion.getMobDataId(r.getOutput())))
+                .findFirst().orElseThrow();
+            ItemStack[] ingredients = Arrays.stream(recipe.getInput()).map(NativeMobCardRefreshProbe::detached)
+                .toArray(ItemStack[]::new);
+            check(ingredients.length == slots.length, id + " recipe dimensions");
+            for (int i = 0; i < slots.length; i++) menu.replaceExistingItem(slots[i], detached(ingredients[i]));
+            menu.replaceExistingItem(outputSlot, null);
+            check(recipe.check(Arrays.stream(slots).mapToObj(menu::getItemInSlot).toArray(ItemStack[]::new), true),
+                id + " strict recipe matches actual menu");
+            byte[] templateBefore = recipe.getOutput().serializeAsBytes();
+            infuser.setCharge(loc, 0L);
+            check(!handler.onClick(player, button, menu.getItemInSlot(button), new ClickAction(false, false)),
+                id + " no-power button intercepted");
+            verifyInfuserInputs(menu, slots, ingredients, id + " no power");
+            check(detached(menu.getItemInSlot(outputSlot)) == null && infuser.getChargeLong(loc) == 0,
+                id + " no output without energy");
+            ItemStack obstruction = new ItemStack(Material.DIAMOND, 64);
+            menu.replaceExistingItem(outputSlot, obstruction.clone());
+            infuser.setCharge(loc, (long) cost);
+            check(infuser.getChargeLong(loc) == cost, id + " charged");
+            check(!handler.onClick(player, button, menu.getItemInSlot(button), new ClickAction(false, false)),
+                id + " blocked button intercepted");
+            verifyInfuserInputs(menu, slots, ingredients, id + " blocked output");
+            check(obstruction.equals(menu.getItemInSlot(outputSlot)) && infuser.getChargeLong(loc) == cost,
+                id + " blocked output and charge untouched");
+            menu.replaceExistingItem(outputSlot, null);
+            check(!handler.onClick(player, button, menu.getItemInSlot(button), new ClickAction(false, false)),
+                id + " successful button intercepted");
+            ItemStack output = menu.getItemInSlot(outputSlot);
+            check(output != null, id + " physical menu produced output");
+            verifyOutputIdentity(output, id, materials[n], models[n], "physical infuser");
+            check(output.isSimilar(recipe.getOutput()), id + " physical output equals recipe metadata");
+            verifyInfuserInputs(menu, slots, new ItemStack[slots.length], id + " consumed exact input");
+            check(infuser.getChargeLong(loc) == 0, id + " exact energy consumed");
+            byte[] outputBefore = output.serializeAsBytes();
+            infuser.setCharge(loc, (long) cost);
+            check(!handler.onClick(player, button, menu.getItemInSlot(button), new ClickAction(false, false)),
+                id + " repeated empty-input button intercepted");
+            check(Arrays.equals(outputBefore, menu.getItemInSlot(outputSlot).serializeAsBytes())
+                && infuser.getChargeLong(loc) == cost, id + " repeat cannot duplicate output or drain energy");
+            verifyInfuserInputs(menu, slots, new ItemStack[slots.length], id + " repeat input empty");
+            check(Arrays.equals(templateBefore, recipe.getOutput().serializeAsBytes()), id + " registry template unchanged");
+        }
+    }
+
+    private void verifyInfuserInputs(BlockMenu menu, int[] slots, ItemStack[] expected, String stage) {
+        for (int i = 0; i < slots.length; i++) {
+            check(Objects.equals(detached(menu.getItemInSlot(slots[i])), expected[i]), stage + " slot " + slots[i]);
+        }
+    }
+
+    private Player infuserPlayer(Location loc) {
+        return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "getName" -> "NativeInfuserProbe";
+                case "getUniqueId" -> new UUID(0, 941);
+                case "getWorld" -> loc.getWorld();
+                case "getLocation" -> loc.clone();
+                case "getServer" -> Bukkit.getServer();
+                case "hasPermission", "isOp", "isOnline" -> true;
+                case "getLocale" -> "en_us";
+                case "locale" -> java.util.Locale.US;
+                case "equals" -> proxy == args[0];
+                case "hashCode" -> System.identityHashCode(proxy);
+                case "toString" -> "NativeInfuserProbe(player-interface)";
+                default -> {
+                    Class<?> type = method.getReturnType();
+                    if (type == boolean.class) yield false;
+                    if (type == int.class) yield 0;
+                    if (type == long.class) yield 0L;
+                    if (type == float.class) yield 0f;
+                    if (type == double.class) yield 0d;
+                    if (type == byte.class) yield (byte) 0;
+                    if (type == short.class) yield (short) 0;
+                    if (type == char.class) yield (char) 0;
+                    yield null;
+                }
+            });
     }
 
     private void verifyMappedCard(String id, Material material, int guideModel, int outputModel) throws Exception {

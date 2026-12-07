@@ -164,7 +164,8 @@ probe_config_neutral:
         return 1
     if args.model_mapping_probe:
         required = ("PASS configured variant models survive generic crafted identity and registered recipes",
-                    "PASS configured variant overrides only first float and retains other model components")
+                    "PASS configured variant overrides only first float and retains other model components",
+                    "PASS native infuser registered click conserves input energy and output model")
         if any(report.count(marker) != 1 for marker in required):
             print("Missing exact configured-model native qualification marker")
             return 1
