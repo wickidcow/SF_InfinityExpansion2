@@ -305,18 +305,21 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
         check(id.equals(MobDataCard.Companion.getMobDataId(card.getItem())), id + " guide mob PDC");
         if (guideModel != 0) check(firstModel(card.getItem()) == guideModel, id + " guide model");
         byte[] guideBefore = card.getItem().serializeAsBytes();
+        ItemStack direct = MobDataCard.Companion.buildOutputItem(id, id, card.getItem());
+        verifyOutputIdentity(direct, id, material, outputModel, "direct");
+        verifyOutputIdentity(direct.clone(), id, material, outputModel, "direct clone");
         ItemStack output = card.getRecipeOutput();
-        verifyOutputIdentity(output, id, material, outputModel);
-        verifyOutputIdentity(output.clone(), id, material, outputModel);
-        verifyOutputIdentity(ItemStack.deserializeBytes(output.serializeAsBytes()), id, material, outputModel);
+        verifyOutputIdentity(output, id, material, outputModel, "recipe output");
+        verifyOutputIdentity(output.clone(), id, material, outputModel, "recipe output clone");
+        verifyOutputIdentity(ItemStack.deserializeBytes(output.serializeAsBytes()), id, material, outputModel, "native roundtrip");
         Class<?> registry = Class.forName("net.guizhanss.infinityexpansion2.core.IERegistry");
         List<?> recipes = (List<?>) registry.getMethod("getMobDataInfuserRecipes").invoke(registry.getField("INSTANCE").get(null));
         int matched = 0;
         for (Object recipe : recipes) {
             ItemStack registered = (ItemStack) recipe.getClass().getMethod("getOutput").invoke(recipe);
             if (!id.equals(MobDataCard.Companion.getMobDataId(registered))) continue;
-            verifyOutputIdentity(registered, id, material, outputModel);
-            verifyOutputIdentity(registered.clone(), id, material, outputModel);
+            verifyOutputIdentity(registered, id, material, outputModel, "registered output");
+            verifyOutputIdentity(registered.clone(), id, material, outputModel, "registered output clone");
             check(registered.isSimilar(output), id + " registered output parity");
             matched++;
         }
@@ -324,10 +327,20 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
         check(Arrays.equals(guideBefore, card.getItem().serializeAsBytes()), id + " guide unchanged");
     }
 
+    private void verifyOutputIdentity(ItemStack output, String id, Material material, int model, String stage) {
+        try {
+            verifyOutputIdentity(output, id, material, model);
+        } catch (AssertionError failure) {
+            throw new AssertionError(stage + ": " + failure.getMessage(), failure);
+        }
+    }
+
     private void verifyOutputIdentity(ItemStack output, String id, Material material, int model) {
         check(output.getType() == material, id + " output carrier");
         check(output.getAmount() == 1, id + " output quantity");
-        check("IE_MOB_DATA_CARD".equals(Slimefun.getItemDataService().getItemData(output).orElse(null)), id + " generic output ID");
+        check("IE_MOB_DATA_CARD".equals(Slimefun.getItemDataService().getItemData(output).orElse(null)),
+                id + " generic output ID; actual=" + Slimefun.getItemDataService().getItemData(output).orElse(null)
+                        + "; class=" + output.getClass().getName());
         check(id.equals(MobDataCard.Companion.getMobDataId(output)), id + " variant output PDC");
         check(SlimefunItem.getByItem(output) instanceof MobDataCard, id + " recognized card");
         check(firstModel(output) == model, id + " output model");

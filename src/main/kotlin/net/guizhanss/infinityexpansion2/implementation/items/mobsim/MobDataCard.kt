@@ -120,8 +120,11 @@ class MobDataCard(
             // cloning that wrapper could repeat the overwrite. Keep a plain detached
             // output with the historical generic identity and its original mob PDC.
             val display = buildDisplayItem(id, name, texture)
-            val output = ItemStack(display)
-            val meta = output.itemMeta
+            // Allocate by material/amount instead of the ItemStack copy constructor.
+            // Paper can copy a subclass-backed delegate; cloning that delegate may
+            // reapply the variant Slimefun identity. Copy the detached metadata explicitly.
+            val output = ItemStack(display.type, display.amount)
+            val meta = display.itemMeta
             val genericId = IEItems.MOB_DATA_CARD.itemId
             Slimefun.getItemDataService().setItemData(meta, genericId)
             // Preserve the old generic fallback when no variant override is configured.
@@ -130,6 +133,8 @@ class MobDataCard(
                 Slimefun.getItemTextureService().setTexture(meta, genericId)
             }
             check(output.setItemMeta(meta)) { "Mob Data Card rejected crafted output metadata" }
+            check(Slimefun.getItemDataService().getItemData(output).orElse(null) == genericId &&
+                getMobDataId(output) == id) { "Mob Data Card rejected crafted identity" }
             output
         }
 
