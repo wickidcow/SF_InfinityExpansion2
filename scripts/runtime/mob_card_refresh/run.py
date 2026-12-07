@@ -15,6 +15,7 @@ def main() -> int:
     for name in ("runtime", "paper-source", "core", "ie2", "java-home", "kotlin-stdlib", "kotlin-reflect"):
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument("--model-mapping-probe", action="store_true", help="isolated explicit v84 card mapping fixture")
     args = parser.parse_args()
     for artifact in (args.core, args.ie2, args.kotlin_stdlib, args.kotlin_reflect):
         if not artifact.is_file():
@@ -38,6 +39,14 @@ def main() -> int:
         shutil.copy2(artifact, target)
     plugins = runtime / "plugins"
     plugins.mkdir()
+    if args.model_mapping_probe:
+        core_data = plugins / "Slimefun"
+        core_data.mkdir()
+        (core_data / "item-models.yml").write_text(
+            "IE_MOB_DATA_CARD: 2303000\nIE_MOB_DATA_CARD_COW: 2302106\n"
+            "IE_MOB_DATA_CARD_BEE: 2302100\nIE_MOB_DATA_CARD_ZOMBIE: 2302142\n"
+            "IE_MOB_DATA_CARD_WITHER: 2302138\nIE_MOB_DATA_CARD_PIG: 0\n", encoding="utf-8"
+        )
     shutil.copy2(args.core, plugins / "Slimefun.jar")
     shutil.copy2(args.ie2, plugins / "InfinityExpansion2.jar")
     (runtime / "eula.txt").write_text("eula=true\n")
@@ -93,6 +102,8 @@ probe_config_neutral:
     (runtime / "inputs.json").write_text(json.dumps(hashes, indent=2) + "\n")
     command = [str(args.java_home / "bin/java"), "-Xms256M", "-Xmx768M", "-XX:ActiveProcessorCount=2",
                "-Dterminal.jline=false", "-Dterminal.ansi=false", "-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts", "-jar", "server.jar", "--nogui"]
+    if args.model_mapping_probe:
+        command.insert(1, "-Die2.card.model.mapping.probe=true")
     with (runtime / "console.log").open("w") as output:
         process = subprocess.Popen(command, cwd=runtime, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         try:
@@ -112,7 +123,14 @@ probe_config_neutral:
     else:
         print("Native probe produced no result; inspect", runtime / "console.log")
         return 1
-    return 0 if code == 0 and "failures: 0" in result.read_text() else 1
+    report = result.read_text()
+    if args.model_mapping_probe:
+        required = ("PASS configured variant models survive generic crafted identity and registered recipes",
+                    "PASS configured variant overrides only first float and retains other model components")
+        if any(report.count(marker) != 1 for marker in required):
+            print("Missing exact configured-model native qualification marker")
+            return 1
+    return 0 if code == 0 and "failures: 0" in report else 1
 
 
 if __name__ == "__main__":

@@ -243,6 +243,14 @@ jobs:
             --java-home "$JAVA_HOME" \
             --kotlin-stdlib native-deps/kotlin-stdlib-2.3.21.jar \
             --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300
+      - name: Native configured v84 card model and generic recipe identity
+        run: |
+          python3 scripts/runtime/mob_card_refresh/run.py \
+            --runtime .native/card-models --paper-source .native/paper-cache \
+            --core native-deps/Slimefun-native-core.jar --ie2 "native-input/${OUTPUT_NAME}" \
+            --java-home "$JAVA_HOME" \
+            --kotlin-stdlib native-deps/kotlin-stdlib-2.3.21.jar \
+            --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300 --model-mapping-probe
       - name: Retain native runtime evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -264,6 +272,10 @@ jobs:
             .native/server/plugins/NativeModernizationProbe/native-filled-storage-backups/**/*.rolledback
             .native/server/plugins/NativeForgeCrashProbe/results-*.txt
             .native/server/plugins/NativeMobCardRefreshProbe/results.txt
+            .native/card-models/inputs.json
+            .native/card-models/console.log
+            .native/card-models/plugins/Slimefun/item-models.yml
+            .native/card-models/plugins/NativeMobCardRefreshProbe/results.txt
           if-no-files-found: warn
           retention-days: 14
 

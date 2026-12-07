@@ -20,3 +20,7 @@ python scripts/runtime/mob_card_refresh/run.py \
 The Paper source directory must contain `server.jar` and its cached `libraries`, `versions`, and `cache` directories. The exact Kotlin 2.3.21 artifacts are seeded into InfinityExpansion2's normal library cache before startup; the candidate JAR and plugin classloader behavior are unchanged.
 
 The runner preserves input SHA-256 hashes, complete console output and the probe result under the new runtime directory. It exits successfully only after a normal JVM stop and a result reporting zero failures. Runtime files are test evidence, not production plugin assets; keep them out of Git.
+
+## Explicit mapped-card qualification (v84)
+
+The release CI additionally runs this probe in a separate disposable runtime with `--model-mapping-probe`. It seeds the owner-reviewed numeric mappings for generic, cow, bee, zombie and wither cards, plus a zero pig mapping and an absent sheep mapping. Real registered guide icons, recipe outputs, infuser registry outputs, native cloning and serialization roundtrips must retain generic crafted identity, variant PDC, all four category carriers, exact model numbers, and extra model component values. The generic mapping is a fallback when no nonzero variant mapping exists. It does not modify old saved cards or production mapping files. This is an explicit mapping fixture using the existing pinned core, not proof of fresh-install defaults, physical infuser ticks, historical live item refresh or Vanilla/Forge resource-pack rendering; those remain coordinated v84 gates.

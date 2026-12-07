@@ -2,6 +2,7 @@ package verification;
 
 import io.github.thebusybiscuit.slimefun4.api.SlimefunAddon;
 import io.github.thebusybiscuit.slimefun4.api.items.SlimefunItem;
+import io.github.thebusybiscuit.slimefun4.implementation.Slimefun;
 import kotlin.Pair;
 import net.guizhanss.infinityexpansion2.api.InfinityExpansion2API;
 import net.guizhanss.infinityexpansion2.api.mobsim.MobDataCardProps;
@@ -79,6 +80,11 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
     }
 
     private void runProbe() {
+        if (Boolean.getBoolean("ie2.card.model.mapping.probe")) {
+            runModelMappingProbe();
+            finish();
+            return;
+        }
         run("registered guide and crafted output categories", () -> {
             Class<?> registry = Class.forName("net.guizhanss.infinityexpansion2.core.IERegistry");
             Map<?, ?> cards = (Map<?, ?>) registry.getMethod("getMobDataCards").invoke(registry.getField("INSTANCE").get(null));
@@ -251,6 +257,86 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
             check(source.getItemMeta().getPersistentDataContainer().get(SF, PersistentDataType.STRING).equals("ENDERMEN_DATA_CARD"), "legacy identity unchanged");
         });
         finish();
+    }
+
+    private void runModelMappingProbe() {
+        // The runner explicitly seeds these mappings in a new server directory.
+        // This exercises actual core texture application and IE2 recipe registration,
+        // not the default-install policy or client rendering.
+        run("configured variant models survive generic crafted identity and registered recipes", () -> {
+            check(Slimefun.getItemTextureService().getModelData("IE_MOB_DATA_CARD") == 2303000,
+                    "generic fixture model is active");
+            verifyMappedCard("cow", Material.IRON_CHESTPLATE, 2302106, 2302106);
+            verifyMappedCard("bee", Material.COPPER_CHESTPLATE, 2302100, 2302100);
+            verifyMappedCard("zombie", Material.DIAMOND_CHESTPLATE, 2302142, 2302142);
+            verifyMappedCard("wither", Material.NETHERITE_CHESTPLATE, 2302138, 2302138);
+            // Historical generic-only mapping remains the fallback for zero or
+            // absent variant overrides, rather than introducing a new model ID.
+            verifyMappedCard("pig", Material.IRON_CHESTPLATE, 0, 2303000);
+            verifyMappedCard("sheep", Material.IRON_CHESTPLATE, 0, 2303000);
+        });
+        run("configured variant overrides only first float and retains other model components", () -> {
+            ItemStack source = new ItemStack(Material.DIAMOND_CHESTPLATE);
+            ItemMeta meta = source.getItemMeta();
+            CustomModelDataComponent model = meta.getCustomModelDataComponent();
+            model.setFloats(List.of(123.0F, 9.5F));
+            model.setFlags(List.of(true, false));
+            model.setStrings(List.of("owner-model"));
+            meta.setCustomModelDataComponent(model);
+            source.setItemMeta(meta);
+            byte[] before = source.serializeAsBytes();
+            ItemStack output = MobDataCard.Companion.buildOutputItem("zombie", "Zombie", source);
+            verifyOutputIdentity(output, "zombie", Material.DIAMOND_CHESTPLATE, 2302142);
+            CustomModelDataComponent actual = output.getItemMeta().getCustomModelDataComponent();
+            check(actual.getFloats().equals(List.of(2302142.0F, 9.5F)), "additional float preserved");
+            check(actual.getFlags().equals(List.of(true, false)), "model flags preserved");
+            check(actual.getStrings().equals(List.of("owner-model")), "model strings preserved");
+            check(Arrays.equals(before, source.serializeAsBytes()), "original supplied texture unchanged");
+        });
+    }
+
+    private void verifyMappedCard(String id, Material material, int guideModel, int outputModel) throws Exception {
+        MobDataCard card = MobDataCard.Companion.getMobDataCard(id);
+        check(card != null, id + " registered");
+        String variantId = card.getId();
+        check(Slimefun.getItemTextureService().getModelData(variantId) == guideModel, id + " configured guide model");
+        check(card.getItem().getType() == material, id + " guide carrier");
+        check(variantId.equals(Slimefun.getItemDataService().getItemData(card.getItem()).orElse(null)), id + " guide identity");
+        check(id.equals(MobDataCard.Companion.getMobDataId(card.getItem())), id + " guide mob PDC");
+        if (guideModel != 0) check(firstModel(card.getItem()) == guideModel, id + " guide model");
+        byte[] guideBefore = card.getItem().serializeAsBytes();
+        ItemStack output = card.getRecipeOutput();
+        verifyOutputIdentity(output, id, material, outputModel);
+        verifyOutputIdentity(output.clone(), id, material, outputModel);
+        verifyOutputIdentity(ItemStack.deserializeBytes(output.serializeAsBytes()), id, material, outputModel);
+        Class<?> registry = Class.forName("net.guizhanss.infinityexpansion2.core.IERegistry");
+        List<?> recipes = (List<?>) registry.getMethod("getMobDataInfuserRecipes").invoke(registry.getField("INSTANCE").get(null));
+        int matched = 0;
+        for (Object recipe : recipes) {
+            ItemStack registered = (ItemStack) recipe.getClass().getMethod("getOutput").invoke(recipe);
+            if (!id.equals(MobDataCard.Companion.getMobDataId(registered))) continue;
+            verifyOutputIdentity(registered, id, material, outputModel);
+            verifyOutputIdentity(registered.clone(), id, material, outputModel);
+            check(registered.isSimilar(output), id + " registered output parity");
+            matched++;
+        }
+        check(matched == 1, id + " exactly one registered infuser recipe");
+        check(Arrays.equals(guideBefore, card.getItem().serializeAsBytes()), id + " guide unchanged");
+    }
+
+    private void verifyOutputIdentity(ItemStack output, String id, Material material, int model) {
+        check(output.getType() == material, id + " output carrier");
+        check(output.getAmount() == 1, id + " output quantity");
+        check("IE_MOB_DATA_CARD".equals(Slimefun.getItemDataService().getItemData(output).orElse(null)), id + " generic output ID");
+        check(id.equals(MobDataCard.Companion.getMobDataId(output)), id + " variant output PDC");
+        check(SlimefunItem.getByItem(output) instanceof MobDataCard, id + " recognized card");
+        check(firstModel(output) == model, id + " output model");
+    }
+
+    private int firstModel(ItemStack item) {
+        List<Float> floats = item.getItemMeta().getCustomModelDataComponent().getFloats();
+        check(!floats.isEmpty(), "configured model is present");
+        return floats.get(0).intValue();
     }
 
     private void category(String id, Material expected) {
