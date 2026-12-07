@@ -438,8 +438,13 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
         check(infuser.getId().equals(StoredBlockLookup.getId(loc)), "native block record identity");
         check(menu == Slimefun.getDatabaseManager().getBlockDataController().getBlockData(loc).getBlockMenu(),
             "authoritative database block menu");
-        int[] slots = infuser.getInputSlots();
-        int outputSlot = infuser.getOutputSlots()[0];
+        // Kotlin's machine slot overrides are protected; public getInputSlots
+        // on MenuBlock is a different transport-facing overload. Invoke the
+        // actual no-argument overrides, never hardcode fixture slot numbers.
+        int[] slots = craftingSlots(infuser, "getInputSlots");
+        int[] outputs = craftingSlots(infuser, "getOutputSlots");
+        check(outputs.length == 1, "registered single output slot");
+        int outputSlot = outputs[0];
         int button = infuser.getCraftSlot();
         var handler = menu.getMenuClickHandler(button);
         check(slots.length == 9 && handler != null, "registered nine-slot infuser and actual craft handler");
@@ -496,6 +501,19 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
                 && infuser.getChargeLong(loc) == cost, id + " repeat cannot duplicate output or drain energy");
             verifyInfuserInputs(menu, slots, new ItemStack[slots.length], id + " repeat input empty");
             check(Arrays.equals(templateBefore, recipe.getOutput().serializeAsBytes()), id + " registry template unchanged");
+        }
+    }
+
+    private static int[] craftingSlots(MobDataInfuser infuser, String methodName) {
+        try {
+            Class<?> type = Class.forName(
+                "net.guizhanss.infinityexpansion2.implementation.items.machines.abstracts.AbstractCraftingMachine",
+                false, infuser.getClass().getClassLoader());
+            Method method = type.getDeclaredMethod(methodName);
+            method.setAccessible(true);
+            return ((int[]) method.invoke(infuser)).clone();
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("Cannot inspect registered infuser slot layout: " + methodName, e);
         }
     }
 
