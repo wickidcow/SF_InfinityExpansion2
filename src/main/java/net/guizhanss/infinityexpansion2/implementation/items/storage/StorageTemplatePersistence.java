@@ -37,10 +37,11 @@ public final class StorageTemplatePersistence {
         }
         var savedMeta = saved.getItemMeta();
         var currentMeta = current.getItemMeta();
-        if (savedMeta.getPersistentDataContainer().get(marker, PersistentDataType.BYTE) == null
-            || currentMeta.getPersistentDataContainer().get(marker, PersistentDataType.BYTE) == null) {
+        if (!savedMeta.getPersistentDataContainer().has(marker, PersistentDataType.BYTE)
+            || !currentMeta.getPersistentDataContainer().has(marker, PersistentDataType.BYTE)) {
             return false;
         }
+        if (saved.equals(current)) return true;
         // Do not mutate either original stack or drop any other metadata.
         var left = snapshot(saved);
         var right = snapshot(current);
