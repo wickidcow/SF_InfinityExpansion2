@@ -30,7 +30,7 @@ permissions:
 env:
   VERSION: "2.0.24"
   OUTPUT_NAME: "SF_InfinityExpansion2.0.24.jar"
-  CORE_HEAD: c12b12798f7a0edf6ea724ada510ee98f9663cee
+  CORE_HEAD: 882c945e58b04d907f87e460b3988235ce4e4f8c
   NETWORKS_HEAD: ed1ba235701b3e5ea5e47b74d855376c084aba8e
 
 jobs:
@@ -98,7 +98,7 @@ jobs:
           python3 - <<'PYTEST'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for name, minimum in {'ModernTextTest': 21, 'GameplayEventCompatibilityTest': 10}.items():
+          for name, minimum in {'ModernTextTest': 21, 'GameplayEventCompatibilityTest': 10, 'StorageTextureSlotsTest': 4}.items():
               reports = list(Path('build/test-results/test').glob('TEST-*.' + name + '.xml'))
               if len(reports) != 1:
                   raise SystemExit('Missing required regression suite: ' + name)
@@ -243,6 +243,15 @@ jobs:
             --java-home "$JAVA_HOME" \
             --kotlin-stdlib native-deps/kotlin-stdlib-2.3.21.jar \
             --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300
+      - name: Native paired numeric storage migration and restart
+        if: matrix.paper == '26.3'
+        run: |
+          python3 scripts/runtime/release/run_numeric_storage.py \
+            --runtime .native/numeric-storage --paper-source .native/paper-cache \
+            --core native-deps/Slimefun-native-core.jar --ie2 "native-input/${OUTPUT_NAME}" \
+            --java-home "$JAVA_HOME" \
+            --kotlin-stdlib native-deps/kotlin-stdlib-2.3.21.jar \
+            --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300
       - name: Retain native runtime evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -264,6 +273,9 @@ jobs:
             .native/server/plugins/NativeModernizationProbe/native-filled-storage-backups/**/*.rolledback
             .native/server/plugins/NativeForgeCrashProbe/results-*.txt
             .native/server/plugins/NativeMobCardRefreshProbe/results.txt
+            .native/numeric-storage/*.log
+            .native/numeric-storage/*.json
+            .native/numeric-storage/plugins/NativeNumericStorageProbe/*.txt
           if-no-files-found: warn
           retention-days: 14
 

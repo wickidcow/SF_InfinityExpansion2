@@ -27,3 +27,7 @@ leave mixed texture-only slot states until requalification; no automatic
 balance correction or replay. Zero-balance/portable IE2 storage and other
 addon owners remain separate, uncompleted scope. Do not publish or merge this
 candidate without exact paired evidence and normal release gates.
+
+## Paired candidate qualification
+
+The existing IE2 compatibility and combined-core workflows now pin core `882c945e58b04d907f87e460b3988235ce4e4f8c`, whose native Paper/Folia 26.3 numeric migration suite has passed. The new 26.3 native step reuses the same compiled core/addon JARs and prepared Paper server, using a separate disposable three-boot world. It seeds real registered Storage Unit II reserve/output via the actual ticker with a missing numeric model, an explicitly recognized historical IE_ENDER_ESSENCE model and an unrecognized custom model. It verifies read-only preview, explicit confirmation and restart barrier; cache/private marker/full occupied output/foreign input/remaining component lanes/typed owner metadata, reserve/void settings, per-slot before-images; then one actual output refill and a three-item credit followed by restart/idempotence. This tests real owner callbacks rather than a fake matching predicate, but only the Paper runtime and these scoped storage cases. The exact paired compilation and native results are not yet available. Portable ledgers, zero reserve, additional mixed/occupied conditions and Folia owner qualification remain outstanding. The existing native suites and packaging checks are retained.

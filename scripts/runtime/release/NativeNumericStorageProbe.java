@@ -1,0 +1,330 @@
+package verification;
+
+import com.xzavier0722.mc.plugin.slimefun4.storage.controller.SlimefunBlockData;
+import io.github.thebusybiscuit.slimefun4.api.items.SlimefunItem;
+import io.github.thebusybiscuit.slimefun4.core.services.stability.ResourcePackDoctorService;
+import io.github.thebusybiscuit.slimefun4.implementation.Slimefun;
+import io.github.thebusybiscuit.slimefun4.libraries.dough.blocks.BlockPosition;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import me.mrCookieSlime.Slimefun.api.inventory.BlockMenu;
+import net.guizhanss.infinityexpansion2.implementation.items.storage.StorageCache;
+import net.guizhanss.infinityexpansion2.implementation.items.storage.StorageUnit;
+import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitRunnable;
+
+/** Disposable, native Paper fixture; uses the registered StorageUnit ticker and actual saved menus. */
+public final class NativeNumericStorageProbe extends JavaPlugin {
+    private static final int INPUT = 10, TEMPLATE = 13, OUTPUT = 16;
+    private static final NamespacedKey DISPLAY = new NamespacedKey("infinityexpansion2", "display_item");
+    private static final NamespacedKey OWNER = new NamespacedKey("numericprobe", "owner");
+    private static final String[] IDS = {"STEEL_INGOT", "IE_ENDER_ESSENCE", "STEEL_INGOT"};
+    private static final float[] OLD = {0F, 2305060F, 99123F};
+    private static final float[] TARGET = {2200080F, 2302034F, 99123F};
+    private static final ItemStack FOREIGN = new ItemStack(Material.DIRT, 7);
+    private String phase;
+    private boolean resumeRequested;
+
+    @Override public void onEnable() {
+        if (!"disposable".equals(System.getProperty("ie2.numeric.probe"))) {
+            Bukkit.getPluginManager().disablePlugin(this);
+            return;
+        }
+        phase = System.getProperty("ie2.numeric.phase", "");
+        if (!List.of("seed", "apply", "verify").contains(phase)) {
+            fail(new IllegalStateException("Unexpected numeric probe phase"));
+            return;
+        }
+        new BukkitRunnable() {
+            int attempts;
+            @Override public void run() {
+                try {
+                    require(++attempts < 480, "Native numeric storage phase timed out");
+                    if (!Slimefun.getRegistryRuntimeService().getSnapshot().isInitialRegistrationFinalized()) return;
+                    require(Bukkit.isPrimaryThread(), "Numeric owner fixture requires Paper main thread");
+                    if (phase.equals("seed")) {
+                        cancel();
+                        seed();
+                        return;
+                    }
+                    var doctor = doctor();
+                    if (!doctor.isNumericStorageRefreshActive()) {
+                        if (!doctor.isSweepActive() && !resumeRequested) {
+                            resumeRequested = true;
+                            require(doctor.resume(result -> {}).accepted(), "Saved numeric authorization could not resume");
+                        }
+                        return;
+                    }
+                    if (doctor.isSweepActive()) return;
+                    for (int index = 0; index < IDS.length; index++) {
+                        var data = load(index);
+                        if (data == null || !data.isDataLoaded() || data.getBlockMenu() == null
+                                || cache(index) == null) return;
+                        // Dispatch the actual registered owner ticker, not the detached bridge.
+                        tick(data);
+                    }
+                    if (!phase.equals("seed")) {
+                        for (int index = 0; index < 2; index++) {
+                            if (!expectedTemplate(index, true).equals(cache(index).getItemStack())) return;
+                        }
+                    }
+                    cancel();
+                    verifyAndTransfer();
+                    finish();
+                } catch (Throwable failure) {
+                    cancel();
+                    fail(failure);
+                }
+            }
+        }.runTaskTimer(this, 40L, 5L);
+    }
+
+    private ResourcePackDoctorService doctor() {
+        return Slimefun.getItemDoctorService().getResourcePackDoctor();
+    }
+
+    private Location location(int index) {
+        return new Location(Bukkit.getWorlds().getFirst(), 128 + index * 4, 100, 128);
+    }
+
+    private StorageUnit unit() {
+        var definition = SlimefunItem.getById("IE_STORAGE_UNIT_2");
+        require(definition instanceof StorageUnit, "Registered Storage Unit II missing");
+        return (StorageUnit) definition;
+    }
+
+    private StorageCache cache(int index) {
+        return unit().getCaches().get(new BlockPosition(location(index)));
+    }
+
+    private SlimefunBlockData load(int index) {
+        var loc = location(index);
+        loc.getChunk().addPluginChunkTicket(this);
+        var blocks = Slimefun.getDatabaseManager().getBlockDataController();
+        blocks.getChunkData(loc.getChunk());
+        var data = blocks.getBlockDataFromCache(loc);
+        if (data != null && !data.isDataLoaded()) blocks.loadBlockData(data);
+        return data;
+    }
+
+    private void tick(SlimefunBlockData data) throws Exception {
+        unit().getBlockTicker().tick(data.getLocation().getBlock(), unit(), data);
+    }
+
+    private void save(SlimefunBlockData data) throws Exception {
+        Slimefun.getDatabaseManager().getBlockDataController().saveBlockInventoryAsync(data)
+                .get(10, TimeUnit.SECONDS);
+    }
+
+    private ItemStack oldTemplate(int index) {
+        var registered = SlimefunItem.getById(IDS[index]);
+        require(registered != null, "Historical item is not registered: " + IDS[index]);
+        var item = new ItemStack(registered.getItem().getType(), 1);
+        var meta = registered.getItem().getItemMeta();
+        var model = meta.getCustomModelDataComponent();
+        model.setFloats(OLD[index] == 0F ? List.of() : List.of(OLD[index], 7F));
+        model.setFlags(List.of(true));
+        model.setStrings(List.of("keep-this-lane"));
+        model.setColors(List.of(Color.fromRGB(0x126789)));
+        meta.setCustomModelDataComponent(model);
+        meta.getPersistentDataContainer().set(OWNER, PersistentDataType.INTEGER, index + 100);
+        require(item.setItemMeta(meta), "Historical stack metadata rejected");
+        return item;
+    }
+
+    private ItemStack read(String name) throws Exception {
+        return ItemStack.deserializeBytes(Files.readAllBytes(getDataFolder().toPath().resolve(name + ".bin")));
+    }
+
+    private void write(String name, ItemStack item) throws Exception {
+        Files.createDirectories(getDataFolder().toPath());
+        Files.write(getDataFolder().toPath().resolve(name + ".bin"), item.serializeAsBytes());
+    }
+
+    private ItemStack updated(ItemStack item, int index) {
+        var copy = item.clone();
+        var meta = copy.getItemMeta();
+        var model = meta.getCustomModelDataComponent();
+        var floats = new ArrayList<>(model.getFloats());
+        if (floats.isEmpty()) floats.add(TARGET[index]);
+        else floats.set(0, TARGET[index]);
+        model.setFloats(floats);
+        meta.setCustomModelDataComponent(model);
+        require(copy.setItemMeta(meta), "Expected native model update rejected");
+        return copy;
+    }
+
+    private ItemStack expectedTemplate(int index, boolean refreshed) throws Exception {
+        var item = read("template-" + index);
+        return refreshed ? updated(item, index) : item;
+    }
+
+    private void seed() throws Exception {
+        require(unit().getInputSlots().length == 1 && unit().getInputSlots()[0] == INPUT
+                && unit().getOutputSlots().length == 1 && unit().getOutputSlots()[0] == OUTPUT,
+                "Paired storage slot layout differs");
+        require(Slimefun.getItemTextureService().getModelData("STEEL_INGOT") == 0
+                && Slimefun.getItemTextureService().getModelData("IE_ENDER_ESSENCE") == 0,
+                "Fixture must begin with disabled model mappings");
+        var blocks = Slimefun.getDatabaseManager().getBlockDataController();
+        for (int index = 0; index < IDS.length; index++) {
+            var loc = location(index);
+            loc.getChunk().addPluginChunkTicket(this);
+            blocks.getChunkData(loc.getChunk());
+            require(blocks.getBlockDataFromCache(loc) == null, "Refusing an existing storage fixture");
+            loc.getBlock().setType(unit().getItem().getType());
+            var data = blocks.createBlock(loc, unit().getId());
+            if (!data.isDataLoaded()) blocks.loadBlockData(data);
+            Slimefun.getTickerTask().disableTicker(loc);
+            var menu = data.getBlockMenu();
+            var cache = cache(index);
+            require(menu != null && cache != null && cache.getAmount() == 0, "Fresh storage owner unavailable");
+            var original = oldTemplate(index);
+            int max = original.getMaxStackSize();
+            require(unit().getCapacity() >= max * 3, "Fixture capacity too small");
+            for (int batch = 0; batch < 2; batch++) {
+                var incoming = original.clone();
+                incoming.setAmount(max);
+                menu.replaceExistingItem(INPUT, incoming);
+                tick(data);
+                require(empty(menu.getItemInSlot(INPUT)), "Real storage ticker failed to debit historical input");
+            }
+            require(cache.getAmount() == max && cache.getItemStack().equals(original),
+                    "Real storage ticker did not establish exact historical reserve");
+            cache.setVoidExcess(true);
+            data.setData("void_excess", "true");
+            menu.replaceExistingItem(INPUT, FOREIGN.clone());
+            write("template-" + index, cache.getItemStack());
+            write("encoded-" + index, menu.getItemInSlot(TEMPLATE));
+            write("output-" + index, menu.getItemInSlot(OUTPUT));
+            require(menu.getItemInSlot(TEMPLATE).getItemMeta().getPersistentDataContainer()
+                    .has(DISPLAY, PersistentDataType.BYTE), "Private template marker missing");
+            save(data);
+            verifyUnit(index, false, max, true);
+        }
+        var doctor = doctor();
+        require(doctor.scan("refresh", result -> {
+            try {
+                require(!Files.exists(Slimefun.instance().getDataFolder().toPath().resolve("resource-pack-doctor.yml")),
+                        "Read-only preview authorized repair");
+                for (int index = 0; index < IDS.length; index++)
+                    verifyUnit(index, false, read("output-" + index).getAmount(), true);
+                require(doctor.begin("refresh", ignored -> {}).accepted(), "Explicit numeric refresh failed");
+                require(doctor.status().contains("awaiting-restart"), "Restart barrier missing");
+                for (int index = 0; index < IDS.length; index++)
+                    verifyUnit(index, false, read("output-" + index).getAmount(), true);
+                finish();
+            } catch (Throwable failure) { fail(failure); }
+        }), "Read-only numeric preview unavailable");
+    }
+
+    private void verifyUnit(int index, boolean refreshed, int reserve, boolean foreign) throws Exception {
+        var data = load(index);
+        require(data != null && data.isDataLoaded(), "Storage owner not restored");
+        var cache = cache(index);
+        BlockMenu menu = data.getBlockMenu();
+        require(cache != null && menu != null && !cache.hasBlockedTransfer(), "Storage quarantined or unavailable");
+        var template = expectedTemplate(index, refreshed);
+        var encoded = read("encoded-" + index);
+        var output = read("output-" + index);
+        if (refreshed) {
+            encoded = updated(encoded, index);
+            output = updated(output, index);
+        }
+        require(template.equals(cache.getItemStack()), "Cache identity mismatch at " + index);
+        require(encoded.equals(menu.getItemInSlot(TEMPLATE)), "Private marker/template changed at " + index);
+        require(output.equals(menu.getItemInSlot(OUTPUT)), "Physical output identity or quantity changed at " + index);
+        require(foreign ? FOREIGN.equals(menu.getItemInSlot(INPUT)) : empty(menu.getItemInSlot(INPUT)),
+                "Physical input changed unexpectedly at " + index);
+        require(cache.getAmount() == reserve && Integer.toString(reserve).equals(data.getData("stored_amount")),
+                "Reserve ledger changed at " + index);
+        require(cache.getVoidExcess() && "true".equals(data.getData("void_excess"))
+                && cache.getLimit() == unit().getCapacity(), "Void policy or capacity changed");
+    }
+
+    private void verifyAndTransfer() throws Exception {
+        require(Slimefun.getItemTextureService().getModelData("STEEL_INGOT") == (int) TARGET[0]
+                && Slimefun.getItemTextureService().getModelData("IE_ENDER_ESSENCE") == (int) TARGET[1],
+                "Paired runtime models did not activate after restart");
+        for (int index = 0; index < IDS.length; index++) {
+            int max = read("output-" + index).getAmount();
+            verifyUnit(index, index < 2, max + (phase.equals("verify") && index == 0 ? 2 : 0),
+                    !phase.equals("verify") || index != 0);
+        }
+        if (phase.equals("apply")) {
+            var data = load(0);
+            var menu = data.getBlockMenu();
+            int max = read("output-0").getAmount();
+            // Explicit fixture removal of one output, then the actual ticker
+            // must refill one item with precisely one reserve debit.
+            var partial = menu.getItemInSlot(OUTPUT).clone();
+            partial.setAmount(max - 1);
+            menu.replaceExistingItem(OUTPUT, partial);
+            tick(data);
+            verifyUnit(0, true, max - 1, true);
+            // The unrelated DIRT buffer is intentionally removed by the
+            // fixture; three new canonical items enter through normal input.
+            var incoming = expectedTemplate(0, true);
+            incoming.setAmount(3);
+            menu.replaceExistingItem(INPUT, incoming);
+            tick(data);
+            verifyUnit(0, true, max + 2, false);
+            save(data);
+        }
+        for (int index = 0; index < IDS.length; index++) {
+            var data = load(index);
+            save(data);
+            tick(data);
+            int max = read("output-" + index).getAmount();
+            verifyUnit(index, index < 2, max + (index == 0 ? 2 : 0), index != 0);
+        }
+        // Both known migration groups require their exact before-images.
+        Path journal = doctor().backupPath().resolve("items.tsv");
+        List<String> identities = Files.readAllLines(journal).stream()
+                .map(line -> new String(Base64.getDecoder().decode(line.split("\\t", 2)[0]), StandardCharsets.UTF_8))
+                .toList();
+        for (int index = 0; index < 2; index++) {
+            String prefix = "BLOCK_INVENTORY:" + load(index).getKey() + ":";
+            require(identities.contains(prefix + TEMPLATE) && identities.contains(prefix + OUTPUT),
+                    "Storage group before-images missing");
+        }
+        String custom = "BLOCK_INVENTORY:" + load(2).getKey() + ":";
+        require(!identities.contains(custom + TEMPLATE) && !identities.contains(custom + OUTPUT),
+                "Unknown custom storage model was journaled for mutation");
+    }
+
+    private static boolean empty(ItemStack item) { return item == null || item.getType().isAir(); }
+
+    private static void require(boolean ok, String message) {
+        if (!ok) throw new AssertionError(message);
+    }
+
+    private void finish() throws Exception {
+        Files.createDirectories(getDataFolder().toPath());
+        Files.writeString(getDataFolder().toPath().resolve("results-" + phase + ".txt"),
+                "PASS " + phase + ": native IE2 numeric occupied-output migration, reserve, marker, foreign input, custom models and restart\nfailures: 0\n");
+        Bukkit.shutdown();
+    }
+
+    private void fail(Throwable failure) {
+        getLogger().log(java.util.logging.Level.SEVERE, "Native numeric storage failed", failure);
+        try {
+            Files.createDirectories(getDataFolder().toPath());
+            Files.writeString(getDataFolder().toPath().resolve("results-" + phase + ".txt"),
+                    "FAIL " + phase + ": " + failure + "\nfailures: 1\n");
+        } catch (Exception ignored) {}
+        Bukkit.shutdown();
+    }
+}
