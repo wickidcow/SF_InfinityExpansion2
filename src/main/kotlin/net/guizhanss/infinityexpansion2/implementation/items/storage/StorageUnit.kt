@@ -150,24 +150,33 @@ class StorageUnit(
         val cache = _caches[menu.position] ?: return
         if (cache.hasUnassignedItems() || cache.hasBlockedTransfer()) return
 
+        // Numeric refresh is an explicit owner transaction, including occupied
+        // output. Check at a bounded cadence instead of preparing copies each tick.
+        if (cache.amount > 0 && cache.numericRefreshCheckDue(System.nanoTime()) &&
+            NumericTextureRefreshBridge.isActive()) {
+            try {
+                refreshNumericGroup(menu, cache)
+            } catch (failure: RuntimeException) {
+                cache.blockUnverifiedTransfer()
+                InfinityExpansion2.instance.logger.log(java.util.logging.Level.SEVERE,
+                    "IE2 numeric storage texture group could not be verified at ${menu.location}; " +
+                        "no balance was rewritten. Preserve the storage for operator inspection.", failure)
+                return
+            } catch (failure: LinkageError) {
+                cache.blockUnverifiedTransfer()
+                InfinityExpansion2.instance.logger.log(java.util.logging.Level.SEVERE,
+                    "IE2 numeric storage texture group linkage failure at ${menu.location}; " +
+                        "storage transfers are blocked.", failure)
+                return
+            }
+        }
+
         // Cosmetic reconciliation changes only the private identity template.
         // The separately persisted amount/void ledger is never rewritten here.
         // Both pre- and post-crash templates are proven semantically equivalent;
         // the public physical output slot must already be empty.
         if (cache.amount > 0 && menu.getItemInSlot(outputSlots[0]).isAir()) {
-            // Core Doctor deliberately defers this encoded slot. The owning IE2
-            // ticker has the authoritative cache and can prove the balance/slot
-            // before publishing a prepared, journaled numeric-only replacement.
-            val numeric = cache.itemStack?.let { source ->
-                val encoded = menu.getItemInSlot(ITEM_SLOT)
-                if (encoded == null || encoded.isAir() || encoded.amount != 1 ||
-                    !encoded.isDisplayItem() || !encoded.removeDisplayItem().isSimilar(source)) {
-                    null
-                } else {
-                    NumericTextureRefreshBridge.prepare(menu.location, encoded, source)
-                }
-            }
-            val canonical = numeric ?: StorageItemPresentation.canonicalIfCosmetic(cache.itemStack)
+            val canonical = StorageItemPresentation.canonicalIfCosmetic(cache.itemStack)
             if (canonical != null) {
                 val original = StorageTemplatePersistence.snapshot(cache.itemStack!!)
                 val originalAmount = cache.amount
@@ -175,7 +184,7 @@ class StorageUnit(
                     check(cache.itemStack?.isSimilar(original) == true && cache.amount == originalAmount) {
                         "Storage presentation repair began with an unexpected balance or identity"
                     }
-                    menu.repairCosmeticTemplate(original, canonical, numeric != null)
+                    menu.repairCosmeticTemplate(original, canonical)
                     check(cache.itemStack?.isSimilar(original) == true && cache.amount == originalAmount) {
                         "Storage presentation repair changed its source identity or balance"
                     }
@@ -248,6 +257,63 @@ class StorageUnit(
         }
 
         // TODO: try to update signs and holo through tasks
+    }
+
+    /**
+     * Publish one journaled texture-only group on the authoritative owner.
+     * Positive reserve and physical buffer quantities remain separate.
+     */
+    private fun refreshNumericGroup(menu: BlockMenu, cache: StorageCache) {
+        val source = cache.itemStack ?: return
+        if (source.amount != 1 ||
+            (!NumericTextureRefreshBridge.needsRefresh(source) &&
+                !NumericTextureRefreshBridge.needsRefresh(menu.getItemInSlot(inputSlots[0])) &&
+                !NumericTextureRefreshBridge.needsRefresh(menu.getItemInSlot(outputSlots[0])))) return
+        if (!cache.beginNumericRefresh()) return
+        try {
+            val slots = intArrayOf(ITEM_SLOT, inputSlots[0], outputSlots[0])
+            val sourceSnapshot = StorageTemplatePersistence.snapshot(source)
+            val balance = cache.amount
+            val voidExcess = cache.voidExcess
+            fun read(slot: Int): ItemStack? {
+                val item = menu.getItemInSlot(slot)
+                return if (item.isAir()) null else item
+            }
+            val before = linkedMapOf<Int, ItemStack?>()
+            slots.forEach { slot -> before[slot] = read(slot)?.let(StorageTemplatePersistence::snapshot) }
+            val encoded = before[ITEM_SLOT] ?: return
+            if (encoded.amount != 1 || !encoded.isDisplayItem() ||
+                !encoded.removeDisplayItem().isSimilar(sourceSnapshot)) return
+
+            fun ownsSource(): Boolean =
+                NumericTextureRefreshBridge.isActive() && cache.ownsNumericRefresh() &&
+                    _caches[menu.position] === cache && menu.block.getBlockMenu() === menu &&
+                    cache.amount == balance && cache.voidExcess == voidExcess &&
+                    cache.itemStack == sourceSnapshot
+
+            if (!ownsSource()) return
+            val prepared = NumericTextureRefreshBridge.prepareGroup(
+                menu.location, slots.map { before[it] }.toTypedArray(), sourceSnapshot, balance
+            ) ?: return
+            val canonical = prepared[0] ?: return
+            val after = linkedMapOf<Int, ItemStack?>()
+            slots.forEachIndexed { index, slot ->
+                after[slot] = prepared[index + 1]?.takeUnless { it.isAir() }
+            }
+            StorageTextureSlots.commit(
+                before, after,
+                { slot -> read(slot) },
+                { slot, value -> menu.replaceExistingItem(slot, value ?: ItemStack(Material.AIR)) },
+                { value -> StorageTemplatePersistence.snapshot(checkNotNull(value)) },
+                { ownsSource() },
+                { menu.markDirty() }
+            )
+            // The transfer guard remains held until all slot writes and the
+            // dirty callback were verified. This setter only replaces identity.
+            cache.itemStack = canonical
+        } finally {
+            cache.finishNumericRefresh()
+        }
     }
 
     override fun onPlace(e: BlockPlaceEvent, b: Block) {
@@ -746,16 +812,8 @@ class StorageUnit(
          * stop may leave either semantically equivalent template, but this
          * method never touches stored_amount or void_excess.
          */
-        private fun BlockMenu.repairCosmeticTemplate(
-            original: ItemStack, canonical: ItemStack, authorizedNumericRefresh: Boolean = false,
-        ) {
-            // A numeric replacement is only accepted from the explicit core
-            // Doctor preparation API, never by weakening the storage matcher.
-            check(if (authorizedNumericRefresh) {
-                StorageItemPresentation.onlyFirstModelChanged(original, canonical)
-            } else {
-                StorageItemPresentation.matchesRegistered(original, canonical)
-            }) {
+        private fun BlockMenu.repairCosmeticTemplate(original: ItemStack, canonical: ItemStack) {
+            check(StorageItemPresentation.matchesRegistered(original, canonical)) {
                 "Storage canonical template changed functional identity"
             }
             val existing = getItemInSlot(ITEM_SLOT)
@@ -806,9 +864,9 @@ class StorageUnit(
             if (cache.isEmpty()) {
                 replaceExistingItem(ITEM_SLOT, NO_ITEM)
             } else {
-                val item = cache.itemStack!!.toDisplayItem()
-                item.amount = 1
-                replaceExistingItem(ITEM_SLOT, item)
+                // The private persisted template is not a disposable GUI icon.
+                // Keep a verified matching encoded template (including its marker).
+                persistTemplate(cache)
             }
 
             // amount slot

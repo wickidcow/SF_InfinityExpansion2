@@ -18,6 +18,8 @@ class StorageCache(
     // Runtime ownership/incident guard only; preserve the existing storage data format.
     @Volatile private var withdrawalActive = false
     @Volatile private var inputActive = false
+    @Volatile private var numericRefreshActive = false
+    private var lastNumericRefreshCheck = 0L
     @Volatile private var transferUnverified = false
     private var allowedInputAmount = 0
     private var allowedInputIdentity: ItemStack? = null
@@ -30,7 +32,31 @@ class StorageCache(
      */
     fun hasInvalidBalance() = limit <= 0 || amount < 0 || amount > limit
 
-    fun hasBlockedTransfer() = withdrawalActive || inputActive || transferUnverified || hasInvalidBalance()
+    fun hasBlockedTransfer() = withdrawalActive || inputActive || numericRefreshActive ||
+        transferUnverified || hasInvalidBalance()
+
+    /** Owner-thread cadence gate: inactive jobs and unchanged units avoid repeated metadata preparation. */
+    internal fun numericRefreshCheckDue(now: Long): Boolean {
+        if (lastNumericRefreshCheck != 0L && now - lastNumericRefreshCheck < 2_000_000_000L) return false
+        lastNumericRefreshCheck = now
+        return true
+    }
+
+    @Synchronized
+    internal fun beginNumericRefresh(): Boolean {
+        if (hasBlockedTransfer() || hasUnassignedItems() || amount <= 0) return false
+        numericRefreshActive = true
+        return true
+    }
+
+    @Synchronized
+    internal fun ownsNumericRefresh(): Boolean =
+        numericRefreshActive && !withdrawalActive && !inputActive && !transferUnverified && !hasInvalidBalance()
+
+    @Synchronized
+    internal fun finishNumericRefresh() {
+        numericRefreshActive = false
+    }
 
     @Synchronized
     fun beginInputReceipt(): Boolean {
