@@ -243,6 +243,39 @@ jobs:
             --java-home "$JAVA_HOME" \
             --kotlin-stdlib native-deps/kotlin-stdlib-2.3.21.jar \
             --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300
+      - name: Checkout locked protocol dependency manifest
+        if: matrix.paper == '1.21.11'
+        uses: actions/checkout@v6
+        with:
+          repository: wickidcow/SF_Galactifun
+          ref: 2dba1965dd3b23cde747cd78c1cfad32afa0db86
+          path: .deps/card-client
+          persist-credentials: false
+      - name: Set up connected test client
+        if: matrix.paper == '1.21.11'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install exact locked protocol dependencies
+        if: matrix.paper == '1.21.11'
+        working-directory: .deps/card-client/scripts/teleport-client
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Native configured v84 card model and generic recipe identity
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output native-input/published-2.0.24.jar https://github.com/wickidcow/SF_InfinityExpansion2/releases/download/v2.0.24/SF_InfinityExpansion2.0.24.jar
+          echo "2f710d8c00eed6efa329d1e0e5ae9ee8622f936335acfdd4c04df05a7cb39840  native-input/published-2.0.24.jar" | sha256sum -c -
+          connected=()
+          if [[ "${{ matrix.paper }}" == "1.21.11" ]]; then
+            connected=(--connected-client .deps/card-client/scripts/teleport-client)
+          fi
+          python3 scripts/runtime/mob_card_refresh/run.py \
+            --runtime .native/card-models --paper-source .native/paper-cache \
+            --core native-deps/Slimefun-native-core.jar --ie2 "native-input/${OUTPUT_NAME}" \
+            --java-home "$JAVA_HOME" \
+            --kotlin-stdlib native-deps/kotlin-stdlib-2.3.21.jar \
+            --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300 --model-mapping-probe \
+            --historical-ie2 native-input/published-2.0.24.jar "${connected[@]}"
       - name: Native paired numeric storage migration and restart
         if: matrix.paper == '26.3'
         run: |
@@ -273,6 +306,15 @@ jobs:
             .native/server/plugins/NativeModernizationProbe/native-filled-storage-backups/**/*.rolledback
             .native/server/plugins/NativeForgeCrashProbe/results-*.txt
             .native/server/plugins/NativeMobCardRefreshProbe/results.txt
+            .native/card-models/inputs.json
+            .native/card-models/console.log
+            .native/card-models/plugins/Slimefun/item-models.yml
+            .native/card-models/plugins/NativeMobCardRefreshProbe/results.txt
+            .native/card-models/historical-console.log
+            .native/card-models/connected-client.log
+            .native/card-models/plugins/NativeMobCardRefreshProbe/connected-*.txt
+            .native/card-models/plugins/NativeMobCardRefreshProbe/historical-results.txt
+            .native/card-models/plugins/NativeMobCardRefreshProbe/historical-slot-*.bin
             .native/numeric-storage/*.log
             .native/numeric-storage/*.json
             .native/numeric-storage/plugins/NativeNumericStorageProbe/*.txt
