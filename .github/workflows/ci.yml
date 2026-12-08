@@ -30,7 +30,7 @@ permissions:
 env:
   VERSION: "2.0.24"
   OUTPUT_NAME: "SF_InfinityExpansion2.0.24.jar"
-  CORE_HEAD: 882c945e58b04d907f87e460b3988235ce4e4f8c
+  CORE_HEAD: f6b382b28885609b5ea052ea2b9b5bf45bdef88a
   NETWORKS_HEAD: ed1ba235701b3e5ea5e47b74d855376c084aba8e
 
 jobs:
@@ -58,6 +58,8 @@ jobs:
       - name: Publish Slimefun Legacy API locally
         working-directory: .deps/Slimefun-Legacy
         run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CORE_HEAD"
           chmod +x gradlew
           ./gradlew publishToMavenLocal -PprojectVersion=ALBION-SNAPSHOT --no-daemon
       - name: Regression-test Java 21 distribution gate
@@ -98,7 +100,7 @@ jobs:
           python3 - <<'PYTEST'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for name, minimum in {'ModernTextTest': 21, 'GameplayEventCompatibilityTest': 10, 'StorageTextureSlotsTest': 6}.items():
+          for name, minimum in {'ModernTextTest': 21, 'GameplayEventCompatibilityTest': 10, 'StorageTextureSlotsTest': 6, 'ZeroReserveNumericRefreshGuardTest': 3}.items():
               reports = list(Path('build/test-results/test').glob('TEST-*.' + name + '.xml'))
               if len(reports) != 1:
                   raise SystemExit('Missing required regression suite: ' + name)
