@@ -39,6 +39,7 @@ import net.guizhanss.infinityexpansion2.utils.items.isDisplayItem
 import net.guizhanss.infinityexpansion2.utils.items.removeDisplayItem
 import net.guizhanss.infinityexpansion2.utils.items.toDisplayItem
 import net.guizhanss.infinityexpansion2.utils.tags.IETag
+import net.guizhanss.infinityexpansion2.utils.constant.Keys
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Tag
@@ -687,7 +688,11 @@ class StorageUnit(
      */
     private fun createCache(item: ItemStack?, menu: BlockMenu, amount: Int, voidExcess: Boolean): StorageCache {
         return if (item.isAir() || isSimilar(item, NO_ITEM)) {
-            menu.addItem(ITEM_SLOT, NO_ITEM)
+            // A restart creates a fresh random marker for NO_ITEM. Do not
+            // replace a verified existing empty display solely for that byte.
+            if (!StorageTemplatePersistence.sameEmptyDisplay(item, NO_ITEM, Keys.DISPLAY_ITEM)) {
+                menu.addItem(ITEM_SLOT, NO_ITEM)
+            }
             StorageCache(null, amount, capacity, voidExcess)
         } else {
             val cache = StorageCache(item.removeDisplayItem(), amount, capacity, voidExcess)
@@ -928,7 +933,9 @@ class StorageUnit(
 
             // item slot
             if (cache.isEmpty()) {
-                replaceExistingItem(ITEM_SLOT, NO_ITEM)
+                if (!StorageTemplatePersistence.sameEmptyDisplay(getItemInSlot(ITEM_SLOT), NO_ITEM, Keys.DISPLAY_ITEM)) {
+                    replaceExistingItem(ITEM_SLOT, NO_ITEM)
+                }
             } else {
                 // The private persisted template is not a disposable GUI icon.
                 // Keep a verified matching encoded template (including its marker).

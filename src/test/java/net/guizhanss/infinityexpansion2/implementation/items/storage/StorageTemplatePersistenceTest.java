@@ -33,6 +33,44 @@ class StorageTemplatePersistenceTest {
     void tearDown() { MockBukkit.unmock(); }
 
     @Test
+    void emptyDisplayPreservesExactPersistedMarkerAcrossFreshIconConstruction() {
+        var marker = new NamespacedKey("storage-test", "display");
+        var saved = new ItemStack(Material.BARRIER);
+        saved.editMeta(meta -> {
+            meta.displayName(net.kyori.adventure.text.Component.text("No item"));
+            meta.getPersistentDataContainer().set(marker, PersistentDataType.BYTE, (byte) 17);
+        });
+        var current = saved.clone();
+        current.editMeta(meta -> meta.getPersistentDataContainer()
+            .set(marker, PersistentDataType.BYTE, (byte) 42));
+        var beforeSaved = saved.clone();
+        var beforeCurrent = current.clone();
+        assertNotEquals(saved, current);
+        assertTrue(StorageTemplatePersistence.sameEmptyDisplay(saved, current, marker));
+        assertEquals(beforeSaved, saved);
+        assertEquals(beforeCurrent, current);
+
+        var foreign = saved.clone();
+        foreign.editMeta(meta -> meta.getPersistentDataContainer().set(
+            new NamespacedKey("storage-test", "owner"), PersistentDataType.STRING, "foreign"));
+        assertFalse(StorageTemplatePersistence.sameEmptyDisplay(foreign, current, marker));
+        var renamed = saved.clone();
+        renamed.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Other icon")));
+        assertFalse(StorageTemplatePersistence.sameEmptyDisplay(renamed, current, marker));
+        var missing = saved.clone();
+        missing.editMeta(meta -> meta.getPersistentDataContainer().remove(marker));
+        assertFalse(StorageTemplatePersistence.sameEmptyDisplay(missing, current, marker));
+        var wrongType = saved.clone();
+        wrongType.editMeta(meta -> meta.getPersistentDataContainer().set(marker, PersistentDataType.INTEGER, 17));
+        assertFalse(StorageTemplatePersistence.sameEmptyDisplay(wrongType, current, marker));
+        var stacked = saved.clone();
+        stacked.setAmount(2);
+        assertFalse(StorageTemplatePersistence.sameEmptyDisplay(stacked, current, marker));
+        assertFalse(StorageTemplatePersistence.sameEmptyDisplay(encoded, current, marker));
+        assertFalse(StorageTemplatePersistence.sameEmptyDisplay(null, current, marker));
+    }
+
+    @Test
     void templateWriteDoesNotRequireAViewerAndPreservesTypedMetadata() {
         var original = encoded.clone();
         var dirty = new AtomicInteger();

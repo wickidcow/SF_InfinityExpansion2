@@ -301,8 +301,15 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
                 && "true".equals(data.getData("void_excess")), "Zero-reserve policy changed");
         require(seeding ? read("template-" + index).equals(cache.getItemStack())
                 : cache.getItemStack() == null, "Zero-reserve cache identity was invented or rewritten");
-        require(read("empty-" + index).equals(menu.getItemInSlot(TEMPLATE)),
-                "Empty display was replaced");
+        ItemStack savedIcon = read("empty-" + index);
+        ItemStack actualIcon = menu.getItemInSlot(TEMPLATE);
+        require(savedIcon.equals(actualIcon),
+                "Empty display was replaced at " + index + "; expected marker="
+                + savedIcon.getItemMeta().getPersistentDataContainer().get(DISPLAY, PersistentDataType.BYTE)
+                + "; actual marker=" + (empty(actualIcon) ? null
+                    : actualIcon.getItemMeta().getPersistentDataContainer().get(DISPLAY, PersistentDataType.BYTE)));
+        require(java.util.Arrays.equals(savedIcon.serializeAsBytes(), actualIcon.serializeAsBytes()),
+                "Empty display bytes changed at " + index);
         var expected = read("output-" + index);
         if (refreshed) expected = updated(expected, index);
         require(expected.equals(menu.getItemInSlot(OUTPUT)), "Zero-reserve output changed unexpectedly");

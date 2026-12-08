@@ -3,7 +3,10 @@ package net.guizhanss.infinityexpansion2.implementation.items.storage;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 
 /** Verified writes of the existing protected template slot, without any GUI/viewer requirement. */
 public final class StorageTemplatePersistence {
@@ -18,6 +21,34 @@ public final class StorageTemplatePersistence {
             throw new IllegalStateException("Storage template could not be copied without changing its identity");
         }
         return detached;
+    }
+
+    /**
+     * Empty storage icons use a randomly generated display-marker byte on
+     * each plugin boot. Keep the actual persisted icon if and only if the
+     * complete one-item barrier matches the current empty icon apart from that
+     * byte. This is a read-only comparison, not a storage identity grant.
+     */
+    public static boolean sameEmptyDisplay(ItemStack saved, ItemStack current, NamespacedKey marker) {
+        if (saved == null || current == null || saved.getType() != Material.BARRIER
+            || current.getType() != Material.BARRIER || saved.getAmount() != 1 || current.getAmount() != 1
+            || !saved.hasItemMeta() || !current.hasItemMeta()) {
+            return false;
+        }
+        var savedMeta = saved.getItemMeta();
+        var currentMeta = current.getItemMeta();
+        if (savedMeta.getPersistentDataContainer().get(marker, PersistentDataType.BYTE) == null
+            || currentMeta.getPersistentDataContainer().get(marker, PersistentDataType.BYTE) == null) {
+            return false;
+        }
+        // Do not mutate either original stack or drop any other metadata.
+        var left = snapshot(saved);
+        var right = snapshot(current);
+        var leftMeta = left.getItemMeta();
+        var rightMeta = right.getItemMeta();
+        leftMeta.getPersistentDataContainer().remove(marker);
+        rightMeta.getPersistentDataContainer().remove(marker);
+        return left.setItemMeta(leftMeta) && right.setItemMeta(rightMeta) && left.equals(right);
     }
 
     /**
