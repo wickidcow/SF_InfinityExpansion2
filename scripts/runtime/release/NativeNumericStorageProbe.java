@@ -49,12 +49,25 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
         }
         new BukkitRunnable() {
             int attempts;
+            boolean seedFixturesCreated;
             @Override public void run() {
                 try {
                     require(++attempts < 480, "Native numeric storage phase timed out");
                     if (!Slimefun.getRegistryRuntimeService().getSnapshot().isInitialRegistrationFinalized()) return;
                     require(Bukkit.isPrimaryThread(), "Numeric owner fixture requires Paper main thread");
                     if (phase.equals("seed")) {
+                        if (!seedFixturesCreated) {
+                            createSeedFixtures();
+                            seedFixturesCreated = true;
+                            return;
+                        }
+                        // The registered preset initializes the owner on a scheduled
+                        // server task, not inline with createBlock().
+                        for (int index = 0; index < IDS.length; index++) {
+                            var data = load(index);
+                            if (data == null || !data.isDataLoaded() || data.getBlockMenu() == null
+                                    || cache(index) == null) return;
+                        }
                         cancel();
                         seed();
                         return;
@@ -171,7 +184,7 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
         return refreshed ? updated(item, index) : item;
     }
 
-    private void seed() throws Exception {
+    private void createSeedFixtures() {
         require(unit().getInputSlots().length == 1 && unit().getInputSlots()[0] == INPUT
                 && unit().getOutputSlots().length == 1 && unit().getOutputSlots()[0] == OUTPUT,
                 "Paired storage slot layout differs");
@@ -188,9 +201,18 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
             var data = blocks.createBlock(loc, unit().getId());
             if (!data.isDataLoaded()) blocks.loadBlockData(data);
             Slimefun.getTickerTask().disableTicker(loc);
+        }
+    }
+
+    private void seed() throws Exception {
+        for (int index = 0; index < IDS.length; index++) {
+            var data = load(index);
+            require(data != null && data.isDataLoaded(), "Fresh storage data unavailable at " + index);
             var menu = data.getBlockMenu();
             var cache = cache(index);
-            require(menu != null && cache != null && cache.getAmount() == 0, "Fresh storage owner unavailable");
+            require(menu != null && cache != null && cache.getAmount() == 0
+                    && !cache.hasBlockedTransfer() && empty(menu.getItemInSlot(INPUT))
+                    && empty(menu.getItemInSlot(OUTPUT)), "Fresh storage owner is not empty at " + index);
             var original = oldTemplate(index);
             int max = original.getMaxStackSize();
             require(unit().getCapacity() >= max * 3, "Fixture capacity too small");
