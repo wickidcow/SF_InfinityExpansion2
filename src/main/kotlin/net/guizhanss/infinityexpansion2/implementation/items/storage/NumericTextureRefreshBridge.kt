@@ -15,15 +15,22 @@ import java.util.logging.Level
  * owner-group refresh. Older cores keep ordinary storage behavior unchanged.
  */
 internal object NumericTextureRefreshBridge {
-    private data class Binding(val service: Any, val active: Method, val prepare: Method)
+    private data class Binding(val service: Any, val active: Method, val prepare: Method,
+                               val prepareZeroReserve: Method?)
     private val reportedFailure = AtomicBoolean()
     private val binding: Binding? by lazy {
         try {
             val doctor = Slimefun::class.java.getMethod("getItemDoctorService").invoke(null)
             val service = doctor.javaClass.getMethod("getResourcePackDoctor").invoke(doctor)
+            val zero = try {
+                service.javaClass.getMethod("prepareIe2ZeroReserveTextureGroup", Location::class.java,
+                    Array<ItemStack>::class.java, ItemStack::class.java)
+            } catch (_: NoSuchMethodException) {
+                null // Keep the qualified positive lane independently usable.
+            }
             Binding(service, service.javaClass.getMethod("isNumericStorageRefreshActive"),
                 service.javaClass.getMethod("prepareIe2StorageTextureGroup", Location::class.java,
-                    Array<ItemStack>::class.java, ItemStack::class.java, Int::class.javaPrimitiveType!!))
+                    Array<ItemStack>::class.java, ItemStack::class.java, Int::class.javaPrimitiveType!!), zero)
         } catch (_: ReflectiveOperationException) {
             null // No owner-group contract on this core.
         } catch (_: LinkageError) {
@@ -80,6 +87,33 @@ internal object NumericTextureRefreshBridge {
             if (raw.size != 4 || raw.any { it != null && it !is ItemStack }) return null
             val prepared = Array(4) { index -> raw[index] as? ItemStack }
             if (!sameOrFirstModelOnly(source, prepared[0])) return null
+            for (index in before.indices) {
+                if (!sameOrFirstModelOnly(before[index], prepared[index + 1])) return null
+            }
+            return prepared
+        } catch (failure: ReflectiveOperationException) {
+            report(failure)
+        } catch (failure: RuntimeException) {
+            report(failure)
+        } catch (failure: LinkageError) {
+            report(failure)
+        }
+        return null
+    }
+
+    // Proposed paired API; null cached identity is legitimate at zero reserve.
+    fun prepareZeroReserveGroup(
+        location: Location, before: Array<ItemStack?>, source: ItemStack?
+    ): Array<ItemStack?>? {
+        val api = binding ?: return null
+        val method = api.prepareZeroReserve ?: return null
+        if (before.size != 3 || !isActive()) return null
+        try {
+            val raw = method.invoke(api.service, location, before, source) as? Array<*> ?: return null
+            if (raw.size != 4 || raw.any { it != null && it !is ItemStack }) return null
+            val prepared = Array(4) { index -> raw[index] as? ItemStack }
+            if ((source == null) != (prepared[0] == null) ||
+                !sameOrFirstModelOnly(source, prepared[0])) return null
             for (index in before.indices) {
                 if (!sameOrFirstModelOnly(before[index], prepared[index + 1])) return null
             }

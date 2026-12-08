@@ -49,6 +49,14 @@ class StorageCache(
         return true
     }
 
+    /** A zero ledger can have already-debited physical output. */
+    @Synchronized
+    internal fun beginZeroReserveNumericRefresh(): Boolean {
+        if (hasBlockedTransfer() || hasUnassignedItems() || amount != 0) return false
+        numericRefreshActive = true
+        return true
+    }
+
     @Synchronized
     internal fun ownsNumericRefresh(): Boolean =
         numericRefreshActive && !withdrawalActive && !inputActive && !transferUnverified && !hasInvalidBalance()

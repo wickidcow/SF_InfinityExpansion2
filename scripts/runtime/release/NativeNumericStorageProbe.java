@@ -30,9 +30,11 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
     private static final int INPUT = 10, TEMPLATE = 13, OUTPUT = 16;
     private static final NamespacedKey DISPLAY = new NamespacedKey("infinityexpansion2", "display_item");
     private static final NamespacedKey OWNER = new NamespacedKey("numericprobe", "owner");
-    private static final String[] IDS = {"STEEL_INGOT", "IE_ENDER_ESSENCE", "STEEL_INGOT"};
-    private static final float[] OLD = {0F, 2305060F, 99123F};
-    private static final float[] TARGET = {2200080F, 2302034F, 99123F};
+    private static final int POSITIVE_COUNT = 3, ZERO_KNOWN = 3, ZERO_CUSTOM = 4;
+    private static final String[] IDS = {"STEEL_INGOT", "IE_ENDER_ESSENCE", "STEEL_INGOT",
+        "STEEL_INGOT", "STEEL_INGOT"};
+    private static final float[] OLD = {0F, 2305060F, 99123F, 0F, 99124F};
+    private static final float[] TARGET = {2200080F, 2302034F, 99123F, 2200080F, 99124F};
     private static final ItemStack FOREIGN = new ItemStack(Material.DIRT, 7);
     private String phase;
     private boolean resumeRequested;
@@ -93,6 +95,8 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
                             if (!expectedTemplate(index, true).equals(cache(index).getItemStack())) return;
                         }
                     }
+                    if (!updated(read("output-" + ZERO_KNOWN), ZERO_KNOWN)
+                            .equals(load(ZERO_KNOWN).getBlockMenu().getItemInSlot(OUTPUT))) return;
                     cancel();
                     verifyAndTransfer();
                     finish();
@@ -205,7 +209,7 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
     }
 
     private void seed() throws Exception {
-        for (int index = 0; index < IDS.length; index++) {
+        for (int index = 0; index < POSITIVE_COUNT; index++) {
             var data = load(index);
             require(data != null && data.isDataLoaded(), "Fresh storage data unavailable at " + index);
             var menu = data.getBlockMenu();
@@ -236,20 +240,73 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
             save(data);
             verifyUnit(index, false, max, true);
         }
+        seedZeroReserve(ZERO_KNOWN);
+        seedZeroReserve(ZERO_CUSTOM);
         var doctor = doctor();
         require(doctor.scan("refresh", result -> {
             try {
                 require(!Files.exists(Slimefun.instance().getDataFolder().toPath().resolve("resource-pack-doctor.yml")),
                         "Read-only preview authorized repair");
-                for (int index = 0; index < IDS.length; index++)
+                for (int index = 0; index < POSITIVE_COUNT; index++)
                     verifyUnit(index, false, read("output-" + index).getAmount(), true);
+                verifyZeroReserve(ZERO_KNOWN, false, true);
+                verifyZeroReserve(ZERO_CUSTOM, false, true);
                 require(doctor.begin("refresh", ignored -> {}).accepted(), "Explicit numeric refresh failed");
                 require(doctor.status().contains("awaiting-restart"), "Restart barrier missing");
-                for (int index = 0; index < IDS.length; index++)
+                for (int index = 0; index < POSITIVE_COUNT; index++)
                     verifyUnit(index, false, read("output-" + index).getAmount(), true);
+                verifyZeroReserve(ZERO_KNOWN, false, true);
+                verifyZeroReserve(ZERO_CUSTOM, false, true);
                 finish();
             } catch (Throwable failure) { fail(failure); }
         }), "Read-only numeric preview unavailable");
+    }
+
+    private void seedZeroReserve(int index) throws Exception {
+        var data = load(index);
+        var menu = data.getBlockMenu();
+        var cache = cache(index);
+        require(cache != null && cache.getAmount() == 0 && cache.getItemStack() == null
+                && empty(menu.getItemInSlot(INPUT)) && empty(menu.getItemInSlot(OUTPUT)),
+                "Zero-reserve fixture was not initially empty");
+        var placeholder = menu.getItemInSlot(TEMPLATE).clone();
+        var incoming = oldTemplate(index);
+        incoming.setAmount(incoming.getMaxStackSize());
+        var expected = incoming.clone();
+        menu.replaceExistingItem(INPUT, incoming);
+        tick(data);
+        require(cache.getAmount() == 0 && empty(menu.getItemInSlot(INPUT))
+                && expected.equals(menu.getItemInSlot(OUTPUT)), "Zero reserve did not arise from real output");
+        // Model the persisted viewer-cleared icon with the actual initial
+        // empty icon. This is not a connected-player GUI claim.
+        menu.replaceExistingItem(TEMPLATE, placeholder);
+        menu.markDirty();
+        cache.setVoidExcess(true);
+        data.setData("void_excess", "true");
+        write("empty-" + index, placeholder);
+        write("output-" + index, menu.getItemInSlot(OUTPUT));
+        write("template-" + index, cache.getItemStack());
+        save(data);
+        verifyZeroReserve(index, false, true);
+    }
+
+    private void verifyZeroReserve(int index, boolean refreshed, boolean seeding) throws Exception {
+        var data = load(index);
+        var menu = data.getBlockMenu();
+        var cache = cache(index);
+        require(cache != null && !cache.hasBlockedTransfer(), "Zero-reserve owner unavailable");
+        require(cache.getAmount() == 0 && "0".equals(data.getData("stored_amount")),
+                "Zero ledger changed");
+        require(cache.getLimit() == unit().getCapacity() && cache.getVoidExcess()
+                && "true".equals(data.getData("void_excess")), "Zero-reserve policy changed");
+        require(seeding ? read("template-" + index).equals(cache.getItemStack())
+                : cache.getItemStack() == null, "Zero-reserve cache identity was invented or rewritten");
+        require(read("empty-" + index).equals(menu.getItemInSlot(TEMPLATE)),
+                "Empty display was replaced");
+        var expected = read("output-" + index);
+        if (refreshed) expected = updated(expected, index);
+        require(expected.equals(menu.getItemInSlot(OUTPUT)), "Zero-reserve output changed unexpectedly");
+        require(empty(menu.getItemInSlot(INPUT)), "Zero-reserve input changed");
     }
 
     private void verifyUnit(int index, boolean refreshed, int reserve, boolean foreign) throws Exception {
@@ -280,7 +337,7 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
         require(Slimefun.getItemTextureService().getModelData("STEEL_INGOT") == (int) TARGET[0]
                 && Slimefun.getItemTextureService().getModelData("IE_ENDER_ESSENCE") == (int) TARGET[1],
                 "Paired runtime models did not activate after restart");
-        for (int index = 0; index < IDS.length; index++) {
+        for (int index = 0; index < POSITIVE_COUNT; index++) {
             int max = read("output-" + index).getAmount();
             verifyUnit(index, index < 2, max + (phase.equals("verify") && index == 0 ? 2 : 0),
                     !phase.equals("verify") || index != 0);
@@ -305,12 +362,18 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
             verifyUnit(0, true, max + 2, false);
             save(data);
         }
-        for (int index = 0; index < IDS.length; index++) {
+        for (int index = 0; index < POSITIVE_COUNT; index++) {
             var data = load(index);
             save(data);
             tick(data);
             int max = read("output-" + index).getAmount();
             verifyUnit(index, index < 2, max + (index == 0 ? 2 : 0), index != 0);
+        }
+        for (int index : new int[]{ZERO_KNOWN, ZERO_CUSTOM}) {
+            verifyZeroReserve(index, index == ZERO_KNOWN, false);
+            save(load(index));
+            tick(load(index));
+            verifyZeroReserve(index, index == ZERO_KNOWN, false);
         }
         // Both known migration groups require their exact before-images.
         Path journal = doctor().backupPath().resolve("items.tsv");
@@ -325,6 +388,28 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
         String custom = "BLOCK_INVENTORY:" + load(2).getKey() + ":";
         require(!identities.contains(custom + TEMPLATE) && !identities.contains(custom + OUTPUT),
                 "Unknown custom storage model was journaled for mutation");
+        String zero = "BLOCK_INVENTORY:" + load(ZERO_KNOWN).getKey() + ":";
+        require(identities.contains(zero + OUTPUT) && !identities.contains(zero + TEMPLATE)
+                && !identities.contains(zero + INPUT), "Zero reserve journal did not isolate physical output");
+        String zeroCustom = "BLOCK_INVENTORY:" + load(ZERO_CUSTOM).getKey() + ":";
+        require(!identities.contains(zeroCustom + OUTPUT) && !identities.contains(zeroCustom + TEMPLATE),
+                "Unknown zero-reserve custom model was journaled");
+        if (phase.equals("verify")) {
+            var data = load(ZERO_KNOWN);
+            var menu = data.getBlockMenu();
+            var canonical = updated(read("output-" + ZERO_KNOWN), ZERO_KNOWN);
+            var remainder = canonical.clone();
+            remainder.setAmount(canonical.getAmount() - 1);
+            menu.replaceExistingItem(OUTPUT, remainder);
+            var incoming = canonical.clone();
+            incoming.setAmount(1);
+            menu.replaceExistingItem(INPUT, incoming);
+            tick(data);
+            require(cache(ZERO_KNOWN).getAmount() == 0 && "0".equals(data.getData("stored_amount"))
+                    && empty(menu.getItemInSlot(INPUT)) && canonical.equals(menu.getItemInSlot(OUTPUT)),
+                    "Zero-reserve native input/refill conservation failed");
+            save(data);
+        }
     }
 
     private static boolean empty(ItemStack item) { return item == null || item.getType().isAir(); }
@@ -336,7 +421,7 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
     private void finish() throws Exception {
         Files.createDirectories(getDataFolder().toPath());
         Files.writeString(getDataFolder().toPath().resolve("results-" + phase + ".txt"),
-                "PASS " + phase + ": native IE2 numeric occupied-output migration, reserve, marker, foreign input, custom models and restart\nfailures: 0\n");
+                "PASS " + phase + ": native IE2 numeric occupied-output migration, positive and zero reserve, marker, foreign input, custom models and restart\nfailures: 0\n");
         Bukkit.shutdown();
     }
 

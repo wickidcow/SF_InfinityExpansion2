@@ -45,3 +45,9 @@ guard are updated; minimum suite count is six. The exact new helper compiled
 with JDK21 and passed five standalone failure-injection scenarios. Full
 Kotlin/API/JUnit/native qualification remains pending. Do not invalidate the
 in-flight fe2b1abf test or advance its branch until a coherent reviewed batch.
+
+## Proposed distinct zero-reserve owner lane (review only)
+
+Two additional native fixture owners drain one real input batch through the registered ticker into physical output at zero reserve. The fixture models the persisted viewer-cleared icon using the actual initial icon; no connected GUI claim. After restart the cached identity must be null, known output must migrate and be journaled, unknown custom output and empty icon must remain exact, reserve/void/limit unchanged, and actual input must refill the output following final restart with zero reserve. Existing positive cases remain.
+
+Proposed optional core API `prepareIe2ZeroReserveTextureGroup(Location, ItemStack[] before, ItemStack source)` returns four detached items (nullable cache, private, input, output), or null. Core must bind authoritative owner/menu/region/recovery, exact raw stored_amount zero and policy, all live slots, independently authorize physical model changes and journal originals before return. An existing cache/template may change only together with matched actual display encoding and preserved marker; empty/foreign icon unchanged; never infer identity from output. Addon verifies returned items, prevents invented/discarded cache identity and uses explicit zero-reserve guard plus existing conditional rollback. No new ledger write. Optional method absence leaves positive lane and old-core operation intact. Proposed API still needs core agreement, durable incident recovery and actual connected non-null cache/GUI, portable and Folia native evidence. No compile/runtime claim or ref advancement.
