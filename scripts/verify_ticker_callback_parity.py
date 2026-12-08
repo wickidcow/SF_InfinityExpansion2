@@ -34,6 +34,38 @@ def verify_sources():
         # before asserting the original historical storage ticker body hash.
         # An extra or altered ticker mutation is still rejected byte-for-byte.
         if path == 'storage/StorageUnit.kt':
+            # Reverse exactly the paired numeric-owner adapter first. Keep the
+            # original cosmetic boundary and complete historical blob proof.
+            text = once(text, '''            // Core Doctor deliberately defers this encoded slot. The owning IE2
+            // ticker has the authoritative cache and can prove the balance/slot
+            // before publishing a prepared, journaled numeric-only replacement.
+            val numeric = cache.itemStack?.let { source ->
+                val encoded = menu.getItemInSlot(ITEM_SLOT)
+                if (encoded == null || encoded.isAir() || encoded.amount != 1 ||
+                    !encoded.isDisplayItem() || !encoded.removeDisplayItem().isSimilar(source)) {
+                    null
+                } else {
+                    NumericTextureRefreshBridge.prepare(menu.location, encoded, source)
+                }
+            }
+            val canonical = numeric ?: StorageItemPresentation.canonicalIfCosmetic(cache.itemStack)
+''', '            val canonical = StorageItemPresentation.canonicalIfCosmetic(cache.itemStack)\n')
+            text = once(text, '                    menu.repairCosmeticTemplate(original, canonical, numeric != null)\n',
+                        '                    menu.repairCosmeticTemplate(original, canonical)\n')
+            text = once(text, '''        private fun BlockMenu.repairCosmeticTemplate(
+            original: ItemStack, canonical: ItemStack, authorizedNumericRefresh: Boolean = false,
+        ) {
+            // A numeric replacement is only accepted from the explicit core
+            // Doctor preparation API, never by weakening the storage matcher.
+            check(if (authorizedNumericRefresh) {
+                StorageItemPresentation.onlyFirstModelChanged(original, canonical)
+            } else {
+                StorageItemPresentation.matchesRegistered(original, canonical)
+            }) {
+''', '''        private fun BlockMenu.repairCosmeticTemplate(original: ItemStack, canonical: ItemStack) {
+            check(StorageItemPresentation.matchesRegistered(original, canonical)) {
+''')
+        if path == 'storage/StorageUnit.kt':
             text = once(text, '''        // Cosmetic reconciliation changes only the private identity template.
         // The separately persisted amount/void ledger is never rewritten here.
         // Both pre- and post-crash templates are proven semantically equivalent;

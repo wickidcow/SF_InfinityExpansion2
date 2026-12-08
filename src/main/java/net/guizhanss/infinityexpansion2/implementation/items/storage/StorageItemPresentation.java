@@ -98,7 +98,7 @@ public final class StorageItemPresentation {
         var now = newMeta.getCustomModelDataComponent();
         List<Float> oldFloats = old.getFloats();
         List<Float> newFloats = now.getFloats();
-        if (newFloats.isEmpty() || newFloats.getFirst() <= 0
+        if (newFloats.isEmpty() || !Float.isFinite(newFloats.getFirst()) || newFloats.getFirst() <= 0
                 || (!oldFloats.isEmpty() && Objects.equals(oldFloats.getFirst(), newFloats.getFirst()))
                 || !oldFloats.subList(Math.min(1, oldFloats.size()), oldFloats.size())
                         .equals(newFloats.subList(1, newFloats.size()))
@@ -106,11 +106,16 @@ public final class StorageItemPresentation {
                 || !old.getStrings().equals(now.getStrings())
                 || !old.getColors().equals(now.getColors())
                 || !oldMeta.getPersistentDataContainer().equals(newMeta.getPersistentDataContainer())) return false;
-        // Restore exactly the previous component on a detached copy; every
-        // other component, including charge, enchantments and names, must match.
-        newMeta.setCustomModelDataComponent(oldMeta.hasCustomModelDataComponent() ? old : null);
-        ItemStack restored = new ItemStack(replacement.getType(), replacement.getAmount());
-        return restored.setItemMeta(newMeta) && restored.equals(original);
+        // Every custom-model lane other than the first was compared exactly
+        // above. Compare all remaining metadata on detached, model-neutral
+        // copies; never mutate either original meta or a wrapper's cached meta.
+        ItemMeta firstMeta = oldMeta.clone();
+        ItemMeta secondMeta = newMeta.clone();
+        firstMeta.setCustomModelDataComponent(null);
+        secondMeta.setCustomModelDataComponent(null);
+        ItemStack first = new ItemStack(original.getType(), original.getAmount());
+        ItemStack second = new ItemStack(replacement.getType(), replacement.getAmount());
+        return first.setItemMeta(firstMeta) && second.setItemMeta(secondMeta) && first.equals(second);
     }
 
     private static boolean sameCustomModelData(ItemMeta first, ItemMeta second) {
