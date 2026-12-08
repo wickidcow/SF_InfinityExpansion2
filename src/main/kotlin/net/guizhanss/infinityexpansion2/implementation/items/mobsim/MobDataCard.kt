@@ -50,6 +50,19 @@ class MobDataCard(
     internal fun guideSortKey(): MobDataCardGuideKey? =
         if (props.id.isBlank()) null else MobDataCardGuideKey.of(props.id, props.name, guideGroup)
 
+    // The public addon API eagerly loads cards during startup for compatibility.
+    // Legacy also invokes load() when its registry finalizes; late registrations
+    // can be auto-loaded before the API returns. Publish the recipe only once
+    // per registered instance, without changing its recipe, ID or output.
+    private var recipeLoaded = false
+
+    @Synchronized
+    override fun load() {
+        if (recipeLoaded || isDisabled) return
+        super.load()
+        recipeLoaded = true
+    }
+
     override fun postRegister() {
         super.postRegister()
 
