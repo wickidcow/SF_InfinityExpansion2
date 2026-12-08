@@ -82,6 +82,31 @@ class StorageItemPresentationTest {
                 Component.text("", NamedTextColor.RED).append(base), base));
     }
 
+    @Test void ownerRefreshMustNotHideOtherMetadataChanges() {
+        ItemStack old = item(false, "owner-a");
+        old.editMeta(meta -> {
+            var component = meta.getCustomModelDataComponent();
+            component.setFloats(List.of(2305095.0f, 55.0f));
+            component.setStrings(List.of("other:visual"));
+            meta.setCustomModelDataComponent(component);
+        });
+        ItemStack updated = item(false, "owner-a");
+        updated.editMeta(meta -> {
+            var component = meta.getCustomModelDataComponent();
+            component.setFloats(List.of(2302010.0f, 55.0f));
+            component.setStrings(List.of("other:visual"));
+            meta.setCustomModelDataComponent(component);
+        });
+        assertTrue(StorageItemPresentation.onlyFirstModelChanged(old, updated));
+        assertFalse(StorageItemPresentation.equivalentPresentation(old, updated, "IE_ALUMINUM_SINGULARITY",
+                "IE_ALUMINUM_SINGULARITY"), "Ordinary matching remains strict");
+        updated.editMeta(meta -> meta.getPersistentDataContainer().set(OWNER, PersistentDataType.STRING, "owner-b"));
+        assertFalse(StorageItemPresentation.onlyFirstModelChanged(old, updated));
+        updated.editMeta(meta -> meta.getPersistentDataContainer().set(OWNER, PersistentDataType.STRING, "owner-a"));
+        updated.setAmount(18);
+        assertFalse(StorageItemPresentation.onlyFirstModelChanged(old, updated));
+    }
+
     @Test void differentSlimefunIdsAreNotInterchangeable() {
         assertFalse(StorageItemPresentation.equivalentPresentation(
                 item(true, "same"), item(false, "same"), "IE_ALUMINUM_SINGULARITY", "IE_GOLD_SINGULARITY"));

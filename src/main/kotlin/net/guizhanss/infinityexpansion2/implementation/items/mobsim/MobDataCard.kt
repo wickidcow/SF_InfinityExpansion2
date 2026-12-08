@@ -116,9 +116,28 @@ class MobDataCard(
         fun buildOutputItem(id: String, name: String, texture: ItemStack): ItemStack = if (id.isEmpty()) {
             Material.AIR.toItem()
         } else {
-            SlimefunItemStack(
-                IEItems.MOB_DATA_CARD.itemId, buildDisplayItem(id, name, texture).toItem()
-            ).toItem()
+            val variant = buildDisplayItem(id, name, texture)
+            val genericId = IEItems.MOB_DATA_CARD.itemId
+            val generic = SlimefunItemStack(genericId, variant.toItem()).toItem()
+            val models = Slimefun.getItemTextureService()
+            val variantModel = models.getModelData(variant.itemId)
+            val genericModel = models.getModelData(genericId)
+            // The generic constructor can overwrite the per-mob visual with
+            // the shared card model. Preserve explicitly assigned variant
+            // artwork while retaining the generic functional ID and mob PDC.
+            // A server's unrelated custom generic model remains authoritative.
+            if (variantModel > 0 &&
+                (genericModel == 0 || genericModel == 2303000 || genericModel == variantModel)) {
+                val meta = generic.itemMeta
+                models.setTexture(meta, variant.itemId)
+                // A plain Bukkit stack avoids reapplying the generic model
+                // through SlimefunItemStack.clone() during recipe delivery.
+                ItemStack(generic.type, generic.amount).also {
+                    check(it.setItemMeta(meta)) { "Mob card output rejected its variant model" }
+                }
+            } else {
+                generic
+            }
         }
 
         fun getMobDataId(item: ItemStack) =
