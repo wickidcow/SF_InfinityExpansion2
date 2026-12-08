@@ -15,7 +15,7 @@ final class StorageTextureSlots {
     static <T> void commit(
             Map<Integer, T> before, Map<Integer, T> after,
             IntFunction<T> reader, BiConsumer<Integer, T> writer, UnaryOperator<T> copy,
-            BooleanSupplier ownsSource, Runnable markDirty) {
+            BooleanSupplier ownsSource, BooleanSupplier authorized, Runnable markDirty) {
         if (before.isEmpty() || before.size() > 3 || !before.keySet().equals(after.keySet())) {
             throw new IllegalArgumentException("Expected the same bounded storage slot selection");
         }
@@ -23,24 +23,26 @@ final class StorageTextureSlots {
         Map<Integer, T> replacements = snapshot(after, copy);
         Map<Integer, T> expected = new LinkedHashMap<>(originals);
         LinkedHashMap<Integer, T> attempted = new LinkedHashMap<>();
-        verify(expected, reader, ownsSource);
+        verify(expected, reader, ownsSource, authorized);
         try {
             for (var entry : replacements.entrySet()) {
                 int slot = entry.getKey();
                 T next = entry.getValue();
                 if (Objects.equals(originals.get(slot), next)) continue;
-                verify(expected, reader, ownsSource);
+                verify(expected, reader, ownsSource, authorized);
                 // Record before dispatch: a setter may commit and then throw.
                 attempted.put(slot, next);
                 writer.accept(slot, detached(next, copy));
                 expected.put(slot, next);
-                verify(expected, reader, ownsSource);
+                verify(expected, reader, ownsSource, authorized);
             }
             if (!attempted.isEmpty()) {
                 markDirty.run();
-                verify(replacements, reader, ownsSource);
+                verify(replacements, reader, ownsSource, authorized);
             }
         } catch (RuntimeException | LinkageError failure) {
+            // Revoking authorization prevents further writes, not conditional
+            // undo of our own attempted writes on an unchanged owner.
             try {
                 boolean restored = true;
                 for (var entry : attempted.reversed().entrySet()) {
@@ -61,7 +63,7 @@ final class StorageTextureSlots {
                 }
                 if (!attempted.isEmpty() && ownsSource.getAsBoolean()) markDirty.run();
                 if (!restored) throw new IllegalStateException("Storage texture rollback was not verified");
-                verify(originals, reader, ownsSource);
+                verify(originals, reader, ownsSource, () -> true);
             } catch (RuntimeException | LinkageError rollback) {
                 failure.addSuppressed(rollback);
             }
@@ -84,8 +86,11 @@ final class StorageTextureSlots {
         return result;
     }
 
-    private static <T> void verify(Map<Integer, T> expected, IntFunction<T> reader, BooleanSupplier ownsSource) {
-        if (!ownsSource.getAsBoolean()) throw new IllegalStateException("Storage texture owner changed");
+    private static <T> void verify(Map<Integer, T> expected, IntFunction<T> reader,
+            BooleanSupplier ownsSource, BooleanSupplier authorized) {
+        if (!ownsSource.getAsBoolean() || !authorized.getAsBoolean()) {
+            throw new IllegalStateException("Storage texture owner or authorization changed");
+        }
         for (var entry : expected.entrySet()) {
             if (!Objects.equals(entry.getValue(), reader.apply(entry.getKey()))) {
                 throw new IllegalStateException("Storage texture slot changed: " + entry.getKey());

@@ -31,3 +31,17 @@ candidate without exact paired evidence and normal release gates.
 ## Paired candidate qualification
 
 The existing IE2 compatibility and combined-core workflows now pin core `882c945e58b04d907f87e460b3988235ce4e4f8c`, whose native Paper/Folia 26.3 numeric migration suite has passed. The new 26.3 native step reuses the same compiled core/addon JARs and prepared Paper server, using a separate disposable three-boot world. It seeds real registered Storage Unit II reserve/output via the actual ticker with a missing numeric model, an explicitly recognized historical IE_ENDER_ESSENCE model and an unrecognized custom model. It verifies read-only preview, explicit confirmation and restart barrier; cache/private marker/full occupied output/foreign input/remaining component lanes/typed owner metadata, reserve/void settings, per-slot before-images; then one actual output refill and a three-item credit followed by restart/idempotence. This tests real owner callbacks rather than a fake matching predicate, but only the Paper runtime and these scoped storage cases. The exact paired compilation and native results are not yet available. Portable ledgers, zero reserve, additional mixed/occupied conditions and Folia owner qualification remain outstanding. The existing native suites and packaging checks are retained.
+
+## Authorization withdrawal regression (review-only follow-up)
+
+The exact helper blob 3800d639 reproduced a partial texture state when active
+Doctor permission changed during the first attempted write but the owner was
+still held. The previous combined owner/authorization predicate also refused
+conditional rollback. Separate the live owner/transfer guard from permission
+to begin or continue writes; rollback can restore attempt-owned slots only
+while owner, cache and original ledger remain verified. No broadened matching
+or writes onto replaced owners. Two JUnit cases and the exact ticker source
+guard are updated; minimum suite count is six. The exact new helper compiled
+with JDK21 and passed five standalone failure-injection scenarios. Full
+Kotlin/API/JUnit/native qualification remains pending. Do not invalidate the
+in-flight fe2b1abf test or advance its branch until a coherent reviewed batch.

@@ -286,12 +286,12 @@ class StorageUnit(
                 !encoded.removeDisplayItem().isSimilar(sourceSnapshot)) return
 
             fun ownsSource(): Boolean =
-                NumericTextureRefreshBridge.isActive() && cache.ownsNumericRefresh() &&
+                cache.ownsNumericRefresh() &&
                     _caches[menu.position] === cache && menu.block.getBlockMenu() === menu &&
                     cache.amount == balance && cache.voidExcess == voidExcess &&
                     cache.itemStack == sourceSnapshot
 
-            if (!ownsSource()) return
+            if (!ownsSource() || !NumericTextureRefreshBridge.isActive()) return
             val prepared = NumericTextureRefreshBridge.prepareGroup(
                 menu.location, slots.map { before[it] }.toTypedArray(), sourceSnapshot, balance
             ) ?: return
@@ -306,6 +306,7 @@ class StorageUnit(
                 { slot, value -> menu.replaceExistingItem(slot, value ?: ItemStack(Material.AIR)) },
                 { value -> StorageTemplatePersistence.snapshot(checkNotNull(value)) },
                 { ownsSource() },
+                { NumericTextureRefreshBridge.isActive() },
                 { menu.markDirty() }
             )
             // The transfer guard remains held until all slot writes and the
