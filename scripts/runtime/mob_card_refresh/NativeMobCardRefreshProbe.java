@@ -253,6 +253,17 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
             check(updated.getItemMeta().lore().equals(originalLore), "modernization retains mob label and extra lore");
             check(!migrator.migrate(updated, true).getChanged(), "modernization idempotent");
         });
+        run("historical carrier with recognized numeric artwork is conservatively preserved", () -> {
+            ItemStack source = stale("zombie", Material.IRON_CHESTPLATE, true);
+            ItemMeta meta = source.getItemMeta();
+            var model = meta.getCustomModelDataComponent();
+            model.setFloats(List.of(2302142.0F));
+            meta.setCustomModelDataComponent(model);
+            check(source.setItemMeta(meta), "modeled historic fixture metadata accepted");
+            byte[] before = source.serializeAsBytes();
+            check(refresh(source) == null, "numeric artwork must not implicitly authorize carrier conversion");
+            check(Arrays.equals(before, source.serializeAsBytes()), "modeled historical source unchanged");
+        });
         run("current registered template is a no-op", () -> check(refresh(template("zombie")) == null, "current no-op"));
         run("vanilla chestplate is a no-op", () -> check(refresh(new ItemStack(Material.IRON_CHESTPLATE)) == null, "vanilla no-op"));
         run("mob-only metadata cannot refresh a vanilla item", () -> {
@@ -820,10 +831,17 @@ public final class NativeMobCardRefreshProbe extends JavaPlugin implements Slime
     private ItemStack stale(String id, Material material, boolean generic) {
         ItemStack item = template(id).withType(material);
         ItemMeta meta = item.getItemMeta();
+        // This is a synthetic historical card from before the numeric pack.
+        // Fresh v84 servers seed models on registered templates; cloning the
+        // current template must not accidentally turn this old-card control
+        // into a protected custom-artwork control.
+        meta.setCustomModelDataComponent(null);
         if (generic) meta.getPersistentDataContainer().set(SF, PersistentDataType.STRING, "IE_MOB_DATA_CARD");
         meta.getPersistentDataContainer().set(OWNER, PersistentDataType.LONG, 9000000001L);
         meta.getPersistentDataContainer().set(BYTES, PersistentDataType.BYTE_ARRAY, new byte[]{-1, 0, 42, 127});
-        item.setItemMeta(meta);
+        check(item.setItemMeta(meta), "Historical fixture metadata accepted");
+        check(item.getItemMeta().getCustomModelDataComponent().getFloats().isEmpty(),
+            "Historical fixture must not inherit the current registered model");
         return item;
     }
     private static void set(ItemStack item, NamespacedKey key, String value) { ItemMeta meta=item.getItemMeta();meta.getPersistentDataContainer().set(key,PersistentDataType.STRING,value);item.setItemMeta(meta); }
