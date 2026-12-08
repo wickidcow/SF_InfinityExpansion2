@@ -155,7 +155,19 @@ class StorageUnit(
         // Both pre- and post-crash templates are proven semantically equivalent;
         // the public physical output slot must already be empty.
         if (cache.amount > 0 && menu.getItemInSlot(outputSlots[0]).isAir()) {
-            val canonical = StorageItemPresentation.canonicalIfCosmetic(cache.itemStack)
+            // Core Doctor deliberately defers this encoded slot. The owning IE2
+            // ticker has the authoritative cache and can prove the balance/slot
+            // before publishing a prepared, journaled numeric-only replacement.
+            val numeric = cache.itemStack?.let { source ->
+                val encoded = menu.getItemInSlot(ITEM_SLOT)
+                if (encoded == null || encoded.isAir() || encoded.amount != 1 ||
+                    !encoded.isDisplayItem() || !encoded.removeDisplayItem().isSimilar(source)) {
+                    null
+                } else {
+                    NumericTextureRefreshBridge.prepare(menu.location, encoded, source)
+                }
+            }
+            val canonical = numeric ?: StorageItemPresentation.canonicalIfCosmetic(cache.itemStack)
             if (canonical != null) {
                 val original = StorageTemplatePersistence.snapshot(cache.itemStack!!)
                 val originalAmount = cache.amount
@@ -163,7 +175,7 @@ class StorageUnit(
                     check(cache.itemStack?.isSimilar(original) == true && cache.amount == originalAmount) {
                         "Storage presentation repair began with an unexpected balance or identity"
                     }
-                    menu.repairCosmeticTemplate(original, canonical)
+                    menu.repairCosmeticTemplate(original, canonical, numeric != null)
                     check(cache.itemStack?.isSimilar(original) == true && cache.amount == originalAmount) {
                         "Storage presentation repair changed its source identity or balance"
                     }
@@ -734,8 +746,16 @@ class StorageUnit(
          * stop may leave either semantically equivalent template, but this
          * method never touches stored_amount or void_excess.
          */
-        private fun BlockMenu.repairCosmeticTemplate(original: ItemStack, canonical: ItemStack) {
-            check(StorageItemPresentation.matchesRegistered(original, canonical)) {
+        private fun BlockMenu.repairCosmeticTemplate(
+            original: ItemStack, canonical: ItemStack, authorizedNumericRefresh: Boolean = false,
+        ) {
+            // A numeric replacement is only accepted from the explicit core
+            // Doctor preparation API, never by weakening the storage matcher.
+            check(if (authorizedNumericRefresh) {
+                StorageItemPresentation.onlyFirstModelChanged(original, canonical)
+            } else {
+                StorageItemPresentation.matchesRegistered(original, canonical)
+            }) {
                 "Storage canonical template changed functional identity"
             }
             val existing = getItemInSlot(ITEM_SLOT)
