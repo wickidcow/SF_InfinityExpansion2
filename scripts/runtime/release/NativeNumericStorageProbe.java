@@ -37,7 +37,7 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
     private static final float[] TARGET = {2200080F, 2302034F, 99123F, 2200080F, 99124F};
     private static final ItemStack FOREIGN = new ItemStack(Material.DIRT, 7);
     private String phase;
-    private boolean resumeRequested;
+    private boolean liveRequested;
 
     @Override public void onEnable() {
         if (!"disposable".equals(System.getProperty("ie2.numeric.probe"))) {
@@ -75,22 +75,32 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
                         return;
                     }
                     var doctor = doctor();
-                    if (!doctor.isNumericStorageRefreshActive()) {
-                        if (!doctor.isSweepActive() && !resumeRequested) {
-                            resumeRequested = true;
-                            require(doctor.resume(result -> {}).accepted(), "Saved numeric authorization could not resume");
-                        }
-                        return;
+                    // The restart performs one ordinary pass, not a live owner migration.
+                    // Never silently resume or enable live repair from the verify boot.
+                    if (doctor.isSweepActive() || !doctor.status().contains("refresh: checkpoint ready")) return;
+                    if (!liveRequested) {
+                        require(!doctor.isNumericStorageRefreshActive(),
+                                "Restart unexpectedly authorized live addon repair");
                     }
-                    if (doctor.isSweepActive()) return;
                     for (int index = 0; index < IDS.length; index++) {
                         var data = load(index);
                         if (data == null || !data.isDataLoaded() || data.getBlockMenu() == null
                                 || cache(index) == null) return;
-                        // Dispatch the actual registered owner ticker, not the detached bridge.
-                        tick(data);
                     }
-                    if (!phase.equals("seed")) {
+                    if (phase.equals("apply") && !liveRequested) {
+                        // Explicitly tick eligible historical groups while live repair is OFF.
+                        for (int index = 0; index < IDS.length; index++) tick(load(index));
+                        for (int index = 0; index < POSITIVE_COUNT; index++)
+                            verifyUnit(index, false, read("output-" + index).getAmount(), true);
+                        verifyZeroReserve(ZERO_KNOWN, false, false);
+                        verifyZeroReserve(ZERO_CUSTOM, false, false);
+                        require(doctor.enableLiveRefresh().accepted() && doctor.isNumericStorageRefreshActive(),
+                                "Explicit deferred numeric owner authorization failed");
+                        liveRequested = true;
+                    }
+                    // Dispatch the actual registered owner ticker, not the detached bridge.
+                    for (int index = 0; index < IDS.length; index++) tick(load(index));
+                    if (phase.equals("apply")) {
                         for (int index = 0; index < 2; index++) {
                             if (!expectedTemplate(index, true).equals(cache(index).getItemStack())) return;
                         }
@@ -99,6 +109,9 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
                             .equals(load(ZERO_KNOWN).getBlockMenu().getItemInSlot(OUTPUT))) return;
                     cancel();
                     verifyAndTransfer();
+                    if (phase.equals("apply"))
+                        require(doctor.disableLiveRefresh().accepted(), "Could not end live upgrade window");
+                    verifyDisabledOwnerRepair();
                     finish();
                 } catch (Throwable failure) {
                     cancel();
@@ -141,7 +154,7 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
     }
 
     private void save(SlimefunBlockData data) throws Exception {
-        Slimefun.getDatabaseManager().getBlockDataController().saveBlockInventoryAsync(data)
+        Slimefun.getDatabaseManager().getBlockDataController().saveCurrentBlockInventoryAsync(data)
                 .get(10, TimeUnit.SECONDS);
     }
 
@@ -253,6 +266,7 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
                 verifyZeroReserve(ZERO_CUSTOM, false, true);
                 require(doctor.begin("refresh", ignored -> {}).accepted(), "Explicit numeric refresh failed");
                 require(doctor.status().contains("awaiting-restart"), "Restart barrier missing");
+                require(!doctor.isNumericStorageRefreshActive(), "Confirmation bypassed the restart barrier");
                 for (int index = 0; index < POSITIVE_COUNT; index++)
                     verifyUnit(index, false, read("output-" + index).getAmount(), true);
                 verifyZeroReserve(ZERO_KNOWN, false, true);
@@ -417,6 +431,31 @@ public final class NativeNumericStorageProbe extends JavaPlugin {
                     "Zero-reserve native input/refill conservation failed");
             save(data);
         }
+    }
+
+    /** A deliberately reintroduced eligible output must remain unchanged after OFF and restart. */
+    private void verifyDisabledOwnerRepair() throws Exception {
+        var doctor = doctor();
+        require(!doctor.isNumericStorageRefreshActive() && !doctor.isSweepActive(),
+                "Numeric repair remained authorized outside the explicit upgrade window");
+        Path journal = doctor.backupPath().resolve("items.tsv");
+        byte[] before = Files.readAllBytes(journal);
+        var data = load(ZERO_KNOWN);
+        var menu = data.getBlockMenu();
+        var current = menu.getItemInSlot(OUTPUT).clone();
+        var historical = read("output-" + ZERO_KNOWN);
+        require(!current.equals(historical), "OFF control must exercise an eligible historical model");
+        menu.replaceExistingItem(OUTPUT, historical.clone());
+        tick(data);
+        require(java.util.Arrays.equals(historical.serializeAsBytes(),
+                menu.getItemInSlot(OUTPUT).serializeAsBytes()), "OFF ticker changed eligible historical output");
+        require(cache(ZERO_KNOWN).getAmount() == 0 && "0".equals(data.getData("stored_amount")),
+                "OFF control changed the reserve");
+        require(java.util.Arrays.equals(before, Files.readAllBytes(journal)),
+                "OFF ticker appended migration evidence");
+        // Restore only the fixture's deliberate injection, never a production rollback.
+        menu.replaceExistingItem(OUTPUT, current);
+        save(data);
     }
 
     private static boolean empty(ItemStack item) { return item == null || item.getType().isAir(); }

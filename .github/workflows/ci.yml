@@ -30,7 +30,7 @@ permissions:
 env:
   VERSION: "2.0.25"
   OUTPUT_NAME: "SF_InfinityExpansion2.0.25.jar"
-  CORE_HEAD: 360c4b083e3312b84c07a08c0ddb1298245d294d
+  CORE_HEAD: 16c7820a1d82def340c0255fc5df433b310c3640
   NETWORKS_HEAD: ed1ba235701b3e5ea5e47b74d855376c084aba8e
 
 jobs:
