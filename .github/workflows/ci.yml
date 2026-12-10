@@ -30,7 +30,7 @@ permissions:
 env:
   VERSION: "2.0.25"
   OUTPUT_NAME: "SF_InfinityExpansion2.0.25.jar"
-  CORE_HEAD: 19b39b49b2fbef58d71564f379eea253f646ecfc
+  CORE_HEAD: 5017b19cbe007c8df6bf06612504254e245b131d
   CORE_MODEL_SHA256: 5e02f116aa7b01fa1bf71a69297d42c8d5f0153975b8653e80e6119c9ac362cf
   NETWORKS_HEAD: ed1ba235701b3e5ea5e47b74d855376c084aba8e
 
@@ -60,7 +60,10 @@ jobs:
         working-directory: .deps/Slimefun-Legacy
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$CORE_HEAD"
+          export SOURCE_COMMIT="$(git rev-parse HEAD)"
+          test "$SOURCE_COMMIT" = "$CORE_HEAD"
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]
           chmod +x gradlew
           ./gradlew publishToMavenLocal -PprojectVersion=ALBION-SNAPSHOT --no-daemon
       - name: Regression-test Java 21 distribution gate
@@ -115,7 +118,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p native-deps
-          CORE_JAR=$(find .deps/Slimefun-Legacy/build/libs -maxdepth 1 -name 'Slimefun-*.jar' ! -name '*sources*' | head -n 1)
+          mapfile -t CORE_JARS < <(find .deps/Slimefun-Legacy/build/libs -maxdepth 1 -type f -name 'Slimefun-*.jar' ! -name '*sources*' | sort)
+          test "${#CORE_JARS[@]}" -eq 1
+          CORE_JAR="${CORE_JARS[0]}"
           test -s "$CORE_JAR"
           cp "$CORE_JAR" native-deps/Slimefun-native-core.jar
           python3 scripts/verify_paired_core.py native-deps/Slimefun-native-core.jar "$CORE_HEAD" "$CORE_MODEL_SHA256"
