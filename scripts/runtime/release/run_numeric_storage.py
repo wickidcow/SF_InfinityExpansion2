@@ -10,6 +10,7 @@ import subprocess
 import zipfile
 
 from run import run_process
+from numeric_phase_validation import FLAT_WORLD_SETTINGS, verify_numeric_phase
 
 
 def main():
@@ -46,7 +47,9 @@ def main():
     (runtime / "eula.txt").write_text("eula=true\n", encoding="utf-8")
     (runtime / "server.properties").write_text(
         "server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\nenforce-secure-profile=false\n"
-        "level-type=minecraft:flat\ngenerate-structures=false\nview-distance=2\nsimulation-distance=2\n"
+        "level-type=minecraft:flat\n"
+        f"generator-settings={FLAT_WORLD_SETTINGS}\n"
+        "generate-structures=false\nview-distance=2\nsimulation-distance=2\n"
         "spawn-protection=0\nmax-tick-time=120000\nenable-rcon=false\nenable-query=false\nenable-status=false\n",
         encoding="utf-8")
     source = Path(__file__).with_name("NativeNumericStorageProbe.java")
@@ -82,8 +85,7 @@ def main():
             raise AssertionError("Numeric storage probe produced no result: " + phase)
         report = result.read_text()
         print(report, flush=True)
-        if "PASS " + phase + ":" not in report or "failures: 0" not in report:
-            raise AssertionError("Numeric storage migration failed: " + phase)
+        verify_numeric_phase(log, report, phase)
         evidence["phases"][phase] = report
     evidence["result"] = "PASS"
     (runtime / "numeric-evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
