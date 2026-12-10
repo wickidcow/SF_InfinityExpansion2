@@ -30,7 +30,8 @@ permissions:
 env:
   VERSION: "2.0.25"
   OUTPUT_NAME: "SF_InfinityExpansion2.0.25.jar"
-  CORE_HEAD: 16c7820a1d82def340c0255fc5df433b310c3640
+  CORE_HEAD: 19b39b49b2fbef58d71564f379eea253f646ecfc
+  CORE_MODEL_SHA256: 5e02f116aa7b01fa1bf71a69297d42c8d5f0153975b8653e80e6119c9ac362cf
   NETWORKS_HEAD: ed1ba235701b3e5ea5e47b74d855376c084aba8e
 
 jobs:
@@ -117,6 +118,7 @@ jobs:
           CORE_JAR=$(find .deps/Slimefun-Legacy/build/libs -maxdepth 1 -name 'Slimefun-*.jar' ! -name '*sources*' | head -n 1)
           test -s "$CORE_JAR"
           cp "$CORE_JAR" native-deps/Slimefun-native-core.jar
+          python3 scripts/verify_paired_core.py native-deps/Slimefun-native-core.jar "$CORE_HEAD" "$CORE_MODEL_SHA256"
           for NAME in kotlin-stdlib kotlin-reflect; do
             FILE=$(find "$HOME/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/$NAME/2.3.21" -name "$NAME-2.3.21.jar" | head -n 1)
             test -s "$FILE"
@@ -175,7 +177,11 @@ jobs:
       - name: Checkout IE2
         uses: actions/checkout@v6
       - name: Verify native SQLite encoding and loss-detection contracts
-        run: python3 -m unittest discover -s scripts/runtime/release -p 'test_*.py' -v
+        run: |
+          python3 -m unittest discover -s scripts/runtime/release -p 'test_*.py' -v
+          python3 -m unittest discover -s scripts -p 'test_verify_paired_core.py' -v
+          python3 -O -m unittest discover -s scripts -p 'test_verify_paired_core.py' -v
+          python3 -O -m unittest discover -s scripts/runtime/release -p 'test_paper_build_pin.py' -v
       - name: Checkout Slimefun Legacy transport contract
         uses: actions/checkout@v6
         with:
@@ -235,9 +241,16 @@ jobs:
         run: |
           set -euo pipefail
           (cd native-deps && sha256sum -c SHA256SUMS)
+          python3 scripts/verify_paired_core.py native-deps/Slimefun-native-core.jar "$CORE_HEAD" "$CORE_MODEL_SHA256"
           test -s "native-input/${OUTPUT_NAME}"
       - name: Prepare checksum-verified official stable Paper
-        run: python3 scripts/runtime/release/prepare_paper.py --version "${{ matrix.paper }}" --directory .native/paper-cache --java-home "$JAVA_HOME"
+        run: |
+          set -euo pipefail
+          pin=()
+          if [[ "${{ matrix.paper }}" == "26.3" ]]; then
+            pin=(--build 273 --sha256 2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364)
+          fi
+          python3 scripts/runtime/release/prepare_paper.py --version "${{ matrix.paper }}" --directory .native/paper-cache --java-home "$JAVA_HOME" "${pin[@]}"
       - name: Native item tests and two live database restart phases
         run: |
           python3 scripts/runtime/release/run.py \
