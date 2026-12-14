@@ -77,6 +77,7 @@ jobs:
           test "$(git -C .deps/ie2-generator-baseline rev-parse HEAD)" = "$GENERATOR_BASELINE"
           printf 'IE2 checkout: %s\nCore: %s\nNetworks: %s\nGenerator baseline: %s\n' "$(git rev-parse HEAD)" "$CORE_CANDIDATE" "$NETWORKS_CANDIDATE" "$GENERATOR_BASELINE" >> "$GITHUB_STEP_SUMMARY"
           python3 scripts/verify_ticker_callback_parity.py
+          python3 -m unittest discover -s scripts -p 'test_ticker_callback_parity_guard.py' -v
           python3 scripts/verify_generator_callback_parity.py .deps/ie2-generator-baseline
           python3 scripts/verify_legacy_migration.py
           python3 scripts/verify_doctor_bridge_safety.py

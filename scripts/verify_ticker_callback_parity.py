@@ -274,6 +274,26 @@ def verify_sources():
         }
 
 ''', '')
+        if path == 'storage/StorageUnit.kt':
+            # Only the separately reviewed, byte-exact empty-display marker
+            # idempotence changes are allowed here. Their PDC marker is
+            # randomized on restart; rebuilding an equivalent empty icon can
+            # overwrite its persisted byte. Undo each exact edit before
+            # checking the unchanged historical storage-body Git blob.
+            text = once(text, '''import net.guizhanss.infinityexpansion2.utils.constant.Keys
+''', '')
+            text = once(text, '''            // A restart creates a fresh random marker for NO_ITEM. Do not
+            // replace a verified existing empty display solely for that byte.
+            if (!StorageTemplatePersistence.sameEmptyDisplay(item, NO_ITEM, Keys.DISPLAY_ITEM)) {
+                menu.addItem(ITEM_SLOT, NO_ITEM)
+            }
+''', '''            menu.addItem(ITEM_SLOT, NO_ITEM)
+''')
+            text = once(text, '''                if (!StorageTemplatePersistence.sameEmptyDisplay(getItemInSlot(ITEM_SLOT), NO_ITEM, Keys.DISPLAY_ITEM)) {
+                    replaceExistingItem(ITEM_SLOT, NO_ITEM)
+                }
+''', '''                replaceExistingItem(ITEM_SLOT, NO_ITEM)
+''')
         text = restore_lookup(path, text)
         text = once(text, MODERN_IMPORT, '')
         text = once(text, ANNOTATION, '')
