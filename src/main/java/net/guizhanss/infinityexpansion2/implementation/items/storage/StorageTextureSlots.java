@@ -30,13 +30,17 @@ final class StorageTextureSlots {
                 T next = entry.getValue();
                 if (Objects.equals(originals.get(slot), next)) continue;
                 verify(expected, reader, ownsSource, authorized);
+                // Copy hooks can change an owner or slot. Recheck after detachment.
+                T detachedNext = detached(next, copy);
+                verify(expected, reader, ownsSource, authorized);
                 // Record before dispatch: a setter may commit and then throw.
                 attempted.put(slot, next);
-                writer.accept(slot, detached(next, copy));
+                writer.accept(slot, detachedNext);
                 expected.put(slot, next);
                 verify(expected, reader, ownsSource, authorized);
             }
             if (!attempted.isEmpty()) {
+                verify(expected, reader, ownsSource, authorized);
                 markDirty.run();
                 verify(replacements, reader, ownsSource, authorized);
             }
@@ -52,20 +56,51 @@ final class StorageTextureSlots {
                         break;
                     }
                     T current = reader.apply(slot);
+                    if (!ownsSource.getAsBoolean()) {
+                        restored = false;
+                        break;
+                    }
                     T original = originals.get(slot);
                     if (Objects.equals(current, original)) continue;
                     if (!Objects.equals(current, entry.getValue())) {
                         restored = false;
                         continue; // Never overwrite an unrelated replacement.
                     }
-                    writer.accept(slot, detached(original, copy));
+                    // Rollback copy hooks can also change owner or insert a foreign value.
+                    T detachedOriginal = detached(original, copy);
+                    if (!ownsSource.getAsBoolean()) {
+                        restored = false;
+                        break;
+                    }
+                    if (!Objects.equals(entry.getValue(), reader.apply(slot))) {
+                        restored = false;
+                        continue;
+                    }
+                    if (!ownsSource.getAsBoolean()) {
+                        restored = false;
+                        break;
+                    }
+                    writer.accept(slot, detachedOriginal);
+                    if (!ownsSource.getAsBoolean()) {
+                        restored = false;
+                        break;
+                    }
                     if (!Objects.equals(original, reader.apply(slot))) restored = false;
+                    if (!ownsSource.getAsBoolean()) {
+                        restored = false;
+                        break;
+                    }
                 }
-                if (!attempted.isEmpty() && ownsSource.getAsBoolean()) markDirty.run();
+                if (!attempted.isEmpty() && ownsSource.getAsBoolean()) {
+                    markDirty.run();
+                    if (!ownsSource.getAsBoolean()) restored = false;
+                }
                 if (!restored) throw new IllegalStateException("Storage texture rollback was not verified");
                 verify(originals, reader, ownsSource, () -> true);
             } catch (RuntimeException | LinkageError rollback) {
-                failure.addSuppressed(rollback);
+                // A callback can throw the exact same Throwable again; do not
+                // replace the primary failure with an illegal self-suppression.
+                if (rollback != failure) failure.addSuppressed(rollback);
             }
             throw failure;
         }
@@ -95,6 +130,10 @@ final class StorageTextureSlots {
             if (!Objects.equals(entry.getValue(), reader.apply(entry.getKey()))) {
                 throw new IllegalStateException("Storage texture slot changed: " + entry.getKey());
             }
+        }
+        // Readbacks themselves can revoke authority while returning matching values.
+        if (!ownsSource.getAsBoolean() || !authorized.getAsBoolean()) {
+            throw new IllegalStateException("Storage texture owner or authorization changed during readback");
         }
     }
 }

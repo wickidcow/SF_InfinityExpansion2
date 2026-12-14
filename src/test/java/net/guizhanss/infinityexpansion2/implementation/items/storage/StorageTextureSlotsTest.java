@@ -130,4 +130,124 @@ class StorageTextureSlotsTest {
         assertEquals(2, dirty.get());
         assertEquals(0, failure.getSuppressed().length);
     }
+
+    @Test
+    void forwardCopyCallbackCannotOverwriteForeignSlotAfterValidation() {
+        var before = slots("old-template", "input", "output");
+        var after = slots("new-template", "input", "output");
+        var live = new LinkedHashMap<>(before);
+        var copies = new AtomicInteger();
+        var writes = new AtomicInteger();
+        assertThrows(IllegalStateException.class, () -> StorageTextureSlots.commit(
+            before, after, live::get, (slot, value) -> {
+                writes.incrementAndGet();
+                live.put(slot, value);
+            }, value -> {
+                if (copies.incrementAndGet() == 7) live.put(13, "foreign");
+                return value;
+            }, () -> true, () -> true, () -> {}));
+        assertEquals(0, writes.get());
+        assertEquals("foreign", live.get(13));
+    }
+
+    @Test
+    void forwardCopyCallbackRevokingOwnerMustRefuseBeforeSlotWrite() {
+        var before = slots("old-template", "input", "output");
+        var after = slots("new-template", "input", "output");
+        var live = new LinkedHashMap<>(before);
+        var owns = new AtomicBoolean(true);
+        var copies = new AtomicInteger();
+        var writes = new AtomicInteger();
+        assertThrows(IllegalStateException.class, () -> StorageTextureSlots.commit(
+            before, after, live::get, (slot, value) -> {
+                writes.incrementAndGet();
+                live.put(slot, value);
+            }, value -> {
+                if (copies.incrementAndGet() == 7) owns.set(false);
+                return value;
+            }, owns::get, () -> true, () -> {}));
+        assertEquals(0, writes.get());
+        assertEquals(before, live);
+    }
+
+    @Test
+    void finalReadbackRevocationCannotReportCommittedGroup() {
+        var before = slots("old-template", "input", "output");
+        var after = slots("new-template", "input", "output");
+        var live = new LinkedHashMap<>(before);
+        var owns = new AtomicBoolean(true);
+        var dirty = new AtomicBoolean(false);
+        var writes = new AtomicInteger();
+        assertThrows(IllegalStateException.class, () -> StorageTextureSlots.commit(
+            before, after, slot -> {
+                String value = live.get(slot);
+                if (dirty.get() && slot == 13) owns.set(false);
+                return value;
+            }, (slot, value) -> {
+                writes.incrementAndGet();
+                live.put(slot, value);
+            }, value -> value, owns::get, () -> true, () -> dirty.set(true)));
+        assertEquals(1, writes.get());
+        // The write is ambiguous after owner revocation: never overwrite it blindly.
+        assertEquals("new-template", live.get(13));
+    }
+
+    @Test
+    void rollbackCopyCallbackCannotOverwriteForeignReplacement() {
+        var before = slots("old-template", "input", "output");
+        var after = slots("new-template", "input", "output");
+        var live = new LinkedHashMap<>(before);
+        var copies = new AtomicInteger();
+        var writes = new AtomicInteger();
+        assertThrows(IllegalStateException.class, () -> StorageTextureSlots.commit(
+            before, after, live::get, (slot, value) -> {
+                writes.incrementAndGet();
+                live.put(slot, value);
+                if ("new-template".equals(value)) throw new IllegalStateException("after write");
+            }, value -> {
+                if (copies.incrementAndGet() == 8) live.put(13, "foreign");
+                return value;
+            }, () -> true, () -> true, () -> {}));
+        assertEquals(1, writes.get());
+        assertEquals("foreign", live.get(13));
+    }
+
+    @Test
+    void rollbackRepeatingPrimaryThrowableNeverMasksItWithSelfSuppression() {
+        var before = slots("old-template", "input", "output");
+        var after = slots("new-template", "input", "output");
+        var live = new LinkedHashMap<>(before);
+        var same = new IllegalStateException("same instance");
+        var writes = new AtomicInteger();
+        var observed = assertThrows(IllegalStateException.class, () -> StorageTextureSlots.commit(
+            before, after, live::get, (slot, value) -> {
+                writes.incrementAndGet();
+                live.put(slot, value);
+                throw same;
+            }, value -> value, () -> true, () -> true, () -> {}));
+        assertSame(same, observed);
+        assertEquals(2, writes.get());
+        assertEquals(before, live);
+    }
+
+    @Test
+    void rollbackReaderRevokingOwnerMustNotWriteAStaleSlot() {
+        var before = slots("old-template", "input", "output");
+        var after = slots("new-template", "input", "output");
+        var live = new LinkedHashMap<>(before);
+        var owns = new AtomicBoolean(true);
+        var writes = new AtomicInteger();
+        assertThrows(IllegalStateException.class, () -> StorageTextureSlots.commit(
+            before, after, slot -> {
+                String value = live.get(slot);
+                if ("new-template".equals(value)) owns.set(false);
+                return value;
+            }, (slot, value) -> {
+                writes.incrementAndGet();
+                live.put(slot, value);
+                if ("new-template".equals(value)) throw new IllegalStateException("after write");
+            }, value -> value, owns::get, () -> true, () -> {}));
+        assertEquals(1, writes.get());
+        assertEquals("new-template", live.get(13));
+    }
 }
