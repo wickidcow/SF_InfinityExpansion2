@@ -35,7 +35,7 @@ jobs:
             target: '25'
             test: false
     env:
-      CORE_CANDIDATE: 5017b19cbe007c8df6bf06612504254e245b131d
+      CORE_CANDIDATE: 3cb1302d8965ab8142cd633b852faf8c93bfdbee
       NETWORKS_CANDIDATE: ed1ba235701b3e5ea5e47b74d855376c084aba8e
       GENERATOR_BASELINE: de70d55311ef15a8baca9696b973ee027ee73ad3
     steps:
