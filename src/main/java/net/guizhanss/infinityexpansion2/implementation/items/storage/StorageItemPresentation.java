@@ -83,6 +83,41 @@ public final class StorageItemPresentation {
         return canonical;
     }
 
+    /**
+     * Second, independent guard for a Doctor-prepared storage template.
+     * This is NOT a matching rule: callers may not accept foreign model IDs,
+     * and the owning core authorization decides whether a model can change.
+     */
+    public static boolean onlyFirstModelChanged(ItemStack original, ItemStack replacement) {
+        if (original == null || replacement == null || original.getType() != replacement.getType()
+                || original.getAmount() != replacement.getAmount()
+                || !original.hasItemMeta() || !replacement.hasItemMeta()) return false;
+        ItemMeta oldMeta = original.getItemMeta();
+        ItemMeta newMeta = replacement.getItemMeta();
+        var old = oldMeta.getCustomModelDataComponent();
+        var now = newMeta.getCustomModelDataComponent();
+        List<Float> oldFloats = old.getFloats();
+        List<Float> newFloats = now.getFloats();
+        if (newFloats.isEmpty() || !Float.isFinite(newFloats.getFirst()) || newFloats.getFirst() <= 0
+                || (!oldFloats.isEmpty() && Objects.equals(oldFloats.getFirst(), newFloats.getFirst()))
+                || !oldFloats.subList(Math.min(1, oldFloats.size()), oldFloats.size())
+                        .equals(newFloats.subList(1, newFloats.size()))
+                || !old.getFlags().equals(now.getFlags())
+                || !old.getStrings().equals(now.getStrings())
+                || !old.getColors().equals(now.getColors())
+                || !oldMeta.getPersistentDataContainer().equals(newMeta.getPersistentDataContainer())) return false;
+        // Every custom-model lane other than the first was compared exactly
+        // above. Compare all remaining metadata on detached, model-neutral
+        // copies; never mutate either original meta or a wrapper's cached meta.
+        ItemMeta firstMeta = oldMeta.clone();
+        ItemMeta secondMeta = newMeta.clone();
+        firstMeta.setCustomModelDataComponent(null);
+        secondMeta.setCustomModelDataComponent(null);
+        ItemStack first = new ItemStack(original.getType(), original.getAmount());
+        ItemStack second = new ItemStack(replacement.getType(), replacement.getAmount());
+        return first.setItemMeta(firstMeta) && second.setItemMeta(secondMeta) && first.equals(second);
+    }
+
     private static boolean sameCustomModelData(ItemMeta first, ItemMeta second) {
         if (first.hasCustomModelDataComponent() != second.hasCustomModelDataComponent()) return false;
         if (!first.hasCustomModelDataComponent()) return true;

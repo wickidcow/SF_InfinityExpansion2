@@ -28,9 +28,10 @@ permissions:
   contents: read
 
 env:
-  VERSION: "2.0.24"
-  OUTPUT_NAME: "SF_InfinityExpansion2.0.24.jar"
-  CORE_HEAD: c12b12798f7a0edf6ea724ada510ee98f9663cee
+  VERSION: "2.0.25"
+  OUTPUT_NAME: "SF_InfinityExpansion2.0.25.jar"
+  CORE_HEAD: 3cb1302d8965ab8142cd633b852faf8c93bfdbee
+  CORE_MODEL_SHA256: b7f8a5c3fc7ff2d1f377c84c4d7792301fbc0dde313dc28da0a93abcdf01972c
   NETWORKS_HEAD: ed1ba235701b3e5ea5e47b74d855376c084aba8e
 
 jobs:
@@ -58,6 +59,11 @@ jobs:
       - name: Publish Slimefun Legacy API locally
         working-directory: .deps/Slimefun-Legacy
         run: |
+          set -euo pipefail
+          export SOURCE_COMMIT="$(git rev-parse HEAD)"
+          test "$SOURCE_COMMIT" = "$CORE_HEAD"
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]
           chmod +x gradlew
           ./gradlew publishToMavenLocal -PprojectVersion=ALBION-SNAPSHOT --no-daemon
       - name: Regression-test Java 21 distribution gate
@@ -68,6 +74,7 @@ jobs:
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]
           test "$OUTPUT_NAME" = "SF_InfinityExpansion${VERSION}.jar"
+          grep -Fq "orElse(\"${VERSION}\").get()" build.gradle.kts
           grep -Fq 'archiveFileName.set("SF_InfinityExpansion${project.version}.jar")' build.gradle.kts
           if printf '%s\n%s\n' "$VERSION" "$OUTPUT_NAME" | grep -Eiq '(legacy|english|snapshot)'; then exit 1; fi
       - name: Regression-test production compiler deprecation allowlist
@@ -76,7 +83,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion=2.0.24 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee baseline-compile.log
+          ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion="$VERSION" -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee baseline-compile.log
           python3 scripts/verify_owned_deprecations.py baseline-compile.log
       - name: Retain compiler deprecation evidence
         if: always()
@@ -86,11 +93,11 @@ jobs:
           path: baseline-compile.log
           if-no-files-found: warn
       - name: Verify Paper 26.2 compilation
-        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.2.build.+ -PtargetJvm=25 -PbuildVersion=2.0.24 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
+        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.2.build.+ -PtargetJvm=25 -PbuildVersion="$VERSION" -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
       - name: Verify Paper 26.3 stable compilation
-        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.3.build.+ -PtargetJvm=25 -PbuildVersion=2.0.24 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
+        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.3.build.+ -PtargetJvm=25 -PbuildVersion="$VERSION" -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
       - name: Build universal Java 21 release JAR
-        run: ./gradlew clean build --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion=2.0.24 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
+        run: ./gradlew clean build --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion="$VERSION" -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
       - name: Require completed new regression suites
         shell: bash
         run: |
@@ -98,7 +105,7 @@ jobs:
           python3 - <<'PYTEST'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for name, minimum in {'ModernTextTest': 21, 'GameplayEventCompatibilityTest': 10}.items():
+          for name, minimum in {'ModernTextTest': 21, 'GameplayEventCompatibilityTest': 10, 'StorageTextureSlotsTest': 6, 'ZeroReserveNumericRefreshGuardTest': 3}.items():
               reports = list(Path('build/test-results/test').glob('TEST-*.' + name + '.xml'))
               if len(reports) != 1:
                   raise SystemExit('Missing required regression suite: ' + name)
@@ -111,9 +118,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p native-deps
-          CORE_JAR=$(find .deps/Slimefun-Legacy/build/libs -maxdepth 1 -name 'Slimefun-*.jar' ! -name '*sources*' | head -n 1)
+          mapfile -t CORE_JARS < <(find .deps/Slimefun-Legacy/build/libs -maxdepth 1 -type f -name 'Slimefun-*.jar' ! -name '*sources*' | sort)
+          test "${#CORE_JARS[@]}" -eq 1
+          CORE_JAR="${CORE_JARS[0]}"
           test -s "$CORE_JAR"
           cp "$CORE_JAR" native-deps/Slimefun-native-core.jar
+          python3 scripts/verify_paired_core.py native-deps/Slimefun-native-core.jar "$CORE_HEAD" "$CORE_MODEL_SHA256"
           for NAME in kotlin-stdlib kotlin-reflect; do
             FILE=$(find "$HOME/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/$NAME/2.3.21" -name "$NAME-2.3.21.jar" | head -n 1)
             test -s "$FILE"
@@ -172,7 +182,11 @@ jobs:
       - name: Checkout IE2
         uses: actions/checkout@v6
       - name: Verify native SQLite encoding and loss-detection contracts
-        run: python3 -m unittest discover -s scripts/runtime/release -p 'test_*.py' -v
+        run: |
+          python3 -m unittest discover -s scripts/runtime/release -p 'test_*.py' -v
+          python3 -m unittest discover -s scripts -p 'test_verify_paired_core.py' -v
+          python3 -O -m unittest discover -s scripts -p 'test_verify_paired_core.py' -v
+          python3 -O -m unittest discover -s scripts/runtime/release -p 'test_paper_build_pin.py' -v
       - name: Checkout Slimefun Legacy transport contract
         uses: actions/checkout@v6
         with:
@@ -232,13 +246,62 @@ jobs:
         run: |
           set -euo pipefail
           (cd native-deps && sha256sum -c SHA256SUMS)
+          python3 scripts/verify_paired_core.py native-deps/Slimefun-native-core.jar "$CORE_HEAD" "$CORE_MODEL_SHA256"
           test -s "native-input/${OUTPUT_NAME}"
       - name: Prepare checksum-verified official stable Paper
-        run: python3 scripts/runtime/release/prepare_paper.py --version "${{ matrix.paper }}" --directory .native/paper-cache --java-home "$JAVA_HOME"
+        run: |
+          set -euo pipefail
+          pin=()
+          if [[ "${{ matrix.paper }}" == "26.3" ]]; then
+            pin=(--build 273 --sha256 2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364)
+          fi
+          python3 scripts/runtime/release/prepare_paper.py --version "${{ matrix.paper }}" --directory .native/paper-cache --java-home "$JAVA_HOME" "${pin[@]}"
       - name: Native item tests and two live database restart phases
         run: |
           python3 scripts/runtime/release/run.py \
             --runtime .native/server --paper-source .native/paper-cache \
+            --core native-deps/Slimefun-native-core.jar --ie2 "native-input/${OUTPUT_NAME}" \
+            --java-home "$JAVA_HOME" \
+            --kotlin-stdlib native-deps/kotlin-stdlib-2.3.21.jar \
+            --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300
+      - name: Checkout locked protocol dependency manifest
+        if: matrix.paper == '1.21.11'
+        uses: actions/checkout@v6
+        with:
+          repository: wickidcow/SF_Galactifun
+          ref: 2dba1965dd3b23cde747cd78c1cfad32afa0db86
+          path: .deps/card-client
+          persist-credentials: false
+      - name: Set up connected test client
+        if: matrix.paper == '1.21.11'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install exact locked protocol dependencies
+        if: matrix.paper == '1.21.11'
+        working-directory: .deps/card-client/scripts/teleport-client
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Native configured v84 card model and generic recipe identity
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output native-input/published-2.0.24.jar https://github.com/wickidcow/SF_InfinityExpansion2/releases/download/v2.0.24/SF_InfinityExpansion2.0.24.jar
+          echo "2f710d8c00eed6efa329d1e0e5ae9ee8622f936335acfdd4c04df05a7cb39840  native-input/published-2.0.24.jar" | sha256sum -c -
+          connected=()
+          if [[ "${{ matrix.paper }}" == "1.21.11" ]]; then
+            connected=(--connected-client .deps/card-client/scripts/teleport-client)
+          fi
+          python3 scripts/runtime/mob_card_refresh/run.py \
+            --runtime .native/card-models --paper-source .native/paper-cache \
+            --core native-deps/Slimefun-native-core.jar --ie2 "native-input/${OUTPUT_NAME}" \
+            --java-home "$JAVA_HOME" \
+            --kotlin-stdlib native-deps/kotlin-stdlib-2.3.21.jar \
+            --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300 --model-mapping-probe \
+            --historical-ie2 native-input/published-2.0.24.jar "${connected[@]}"
+      - name: Native paired numeric storage migration and restart
+        if: matrix.paper == '26.3'
+        run: |
+          python3 scripts/runtime/release/run_numeric_storage.py \
+            --runtime .native/numeric-storage --paper-source .native/paper-cache \
             --core native-deps/Slimefun-native-core.jar --ie2 "native-input/${OUTPUT_NAME}" \
             --java-home "$JAVA_HOME" \
             --kotlin-stdlib native-deps/kotlin-stdlib-2.3.21.jar \
@@ -264,6 +327,18 @@ jobs:
             .native/server/plugins/NativeModernizationProbe/native-filled-storage-backups/**/*.rolledback
             .native/server/plugins/NativeForgeCrashProbe/results-*.txt
             .native/server/plugins/NativeMobCardRefreshProbe/results.txt
+            .native/card-models/inputs.json
+            .native/card-models/console.log
+            .native/card-models/plugins/Slimefun/item-models.yml
+            .native/card-models/plugins/NativeMobCardRefreshProbe/results.txt
+            .native/card-models/historical-console.log
+            .native/card-models/connected-client.log
+            .native/card-models/plugins/NativeMobCardRefreshProbe/connected-*.txt
+            .native/card-models/plugins/NativeMobCardRefreshProbe/historical-results.txt
+            .native/card-models/plugins/NativeMobCardRefreshProbe/historical-slot-*.bin
+            .native/numeric-storage/*.log
+            .native/numeric-storage/*.json
+            .native/numeric-storage/plugins/NativeNumericStorageProbe/*.txt
           if-no-files-found: warn
           retention-days: 14
 

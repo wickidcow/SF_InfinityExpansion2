@@ -10,6 +10,7 @@ import subprocess
 import time
 import urllib.request
 from urllib.parse import urlparse
+from paper_build_pin import select_stable
 
 USER_AGENT='InfinityExpansion2-CI/2.0.17 (https://github.com/wickidcow/SF_InfinityExpansion2)'
 
@@ -31,15 +32,14 @@ def main():
     parser.add_argument('--version',required=True,choices=['1.21.11','26.2','26.3'])
     parser.add_argument('--directory',required=True,type=Path)
     parser.add_argument('--java-home',required=True,type=Path)
+    parser.add_argument('--build',type=int)
+    parser.add_argument('--sha256')
     args=parser.parse_args()
     root=args.directory.resolve()
     if root.exists() and any(root.iterdir()):parser.error('Use a new empty cache directory, never an existing server')
     root.mkdir(parents=True,exist_ok=True)
     builds=json.loads(fetch(f'https://fill.papermc.io/v3/projects/paper/versions/{args.version}/builds'))
-    if not isinstance(builds,list):raise RuntimeError('Unexpected official build metadata')
-    stable=[build for build in builds if build.get('channel')=='STABLE']
-    if not stable:raise RuntimeError('No official stable build for requested version; no fallback permitted')
-    selected=stable[0];download=selected['downloads']['server:default']
+    selected=select_stable(builds,args.build,args.sha256);download=selected['downloads']['server:default']
     url=download['url'];sha=download['checksums']['sha256']
     if urlparse(url).scheme!='https' or urlparse(url).hostname!='fill-data.papermc.io':
         raise RuntimeError('Unexpected Paper download host')

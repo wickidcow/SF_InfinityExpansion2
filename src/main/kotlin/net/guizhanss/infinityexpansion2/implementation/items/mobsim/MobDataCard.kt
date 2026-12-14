@@ -50,6 +50,19 @@ class MobDataCard(
     internal fun guideSortKey(): MobDataCardGuideKey? =
         if (props.id.isBlank()) null else MobDataCardGuideKey.of(props.id, props.name, guideGroup)
 
+    // The public addon API eagerly loads cards during startup for compatibility.
+    // Legacy also invokes load() when its registry finalizes; late registrations
+    // can be auto-loaded before the API returns. Publish the recipe only once
+    // per registered instance, without changing its recipe, ID or output.
+    private var recipeLoaded = false
+
+    @Synchronized
+    override fun load() {
+        if (recipeLoaded || isDisabled) return
+        super.load()
+        recipeLoaded = true
+    }
+
     override fun postRegister() {
         super.postRegister()
 
@@ -116,9 +129,24 @@ class MobDataCard(
         fun buildOutputItem(id: String, name: String, texture: ItemStack): ItemStack = if (id.isEmpty()) {
             Material.AIR.toItem()
         } else {
-            SlimefunItemStack(
-                IEItems.MOB_DATA_CARD.itemId, buildDisplayItem(id, name, texture).toItem()
-            ).toItem()
+            val variant = buildDisplayItem(id, name, texture)
+            val genericId = IEItems.MOB_DATA_CARD.itemId
+            val models = Slimefun.getItemTextureService()
+            val variantModel = models.getModelData(variant.itemId)
+            val genericModel = models.getModelData(genericId)
+            // Preserve #94's custom generic policy using the detached
+            // material/metadata construction proven by #93. A nested
+            // SlimefunItemStack delegate can reapply a different ID on clone.
+            val output = ItemStack(variant.type, variant.amount)
+            val meta = variant.itemMeta
+            Slimefun.getItemDataService().setItemData(meta, genericId)
+            val useVariant = variantModel > 0 &&
+                (genericModel == 0 || genericModel == 2303000 || genericModel == variantModel)
+            models.setTexture(meta, if (useVariant) variant.itemId else genericId)
+            check(output.setItemMeta(meta)) { "Mob Data Card rejected crafted output metadata" }
+            check(Slimefun.getItemDataService().getItemData(output).orElse(null) == genericId &&
+                getMobDataId(output) == id) { "Mob Data Card rejected crafted identity" }
+            output
         }
 
         fun getMobDataId(item: ItemStack) =

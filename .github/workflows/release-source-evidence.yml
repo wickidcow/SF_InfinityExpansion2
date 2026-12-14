@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   source-evidence:
-    if: startsWith(github.head_ref, 'release/ie2-modernization-') || startsWith(github.head_ref, 'release/ie2-v2.0.22-') || startsWith(github.head_ref, 'release/ie2-v2.0.23-') || startsWith(github.head_ref, 'release/ie2-v2.0.24-')
+    if: startsWith(github.head_ref, 'release/ie2-modernization-') || startsWith(github.head_ref, 'release/ie2-v2.0.22-') || startsWith(github.head_ref, 'release/ie2-v2.0.23-') || startsWith(github.head_ref, 'release/ie2-v2.0.24-') || startsWith(github.head_ref, 'release/ie2-v2.0.25-')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: wickidcow/Slimefun-Legacy
-          ref: c12b12798f7a0edf6ea724ada510ee98f9663cee
+          ref: 97c0332ba36840c30f8db220d80b92a4c90491a0
           path: .deps/core
           persist-credentials: false
       - uses: actions/checkout@v6

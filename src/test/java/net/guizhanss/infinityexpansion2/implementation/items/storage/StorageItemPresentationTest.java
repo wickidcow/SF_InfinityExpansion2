@@ -9,6 +9,9 @@ import io.github.thebusybiscuit.slimefun4.utils.itemstack.ItemStackWrapper;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.Color;
+import static org.mockito.Mockito.*;
 import org.bukkit.persistence.PersistentDataType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -80,6 +83,72 @@ class StorageItemPresentationTest {
         assertTrue(StorageItemPresentation.sameText(Component.text("").append(base), base));
         assertFalse(StorageItemPresentation.sameText(
                 Component.text("", NamedTextColor.RED).append(base), base));
+    }
+
+    // MockBukkit 4.110 omits modern component lanes in ItemMeta copies.
+    // Supply the exact component only on reads; the rest of the metadata
+    // and the production neutral-copy comparison still use real MockBukkit.
+    private ItemStack modelReadFixture(ItemStack source, List<Float> floats, List<String> strings,
+            List<Boolean> flags, List<Color> colors) {
+        ItemStack view = mock(ItemStack.class);
+        when(view.getType()).thenReturn(source.getType());
+        when(view.getAmount()).thenReturn(source.getAmount());
+        when(view.hasItemMeta()).thenReturn(true);
+        when(view.getItemMeta()).thenAnswer(invocation -> {
+            ItemMeta meta = source.getItemMeta();
+            var component = meta.getCustomModelDataComponent();
+            component.setFloats(floats);
+            component.setStrings(strings);
+            component.setFlags(flags);
+            component.setColors(colors);
+            meta.setCustomModelDataComponent(component);
+            return meta;
+        });
+        return view;
+    }
+
+    private ItemStack modeled(ItemStack source, float model) {
+        return modelReadFixture(source, List.of(model, 55.0f),
+                List.of("other:visual"), List.of(true), List.of(Color.RED));
+    }
+
+    @Test void ownerRefreshMustNotHideOtherMetadataChanges() {
+        ItemStack original = item(false, "owner-a");
+        ItemStack old = modeled(original, 2305095.0f);
+        ItemStack updated = modeled(item(false, "owner-a"), 2302010.0f);
+        assertEquals(List.of(2305095.0f, 55.0f), old.getItemMeta().getCustomModelDataComponent().getFloats());
+        assertEquals(List.of(2302010.0f, 55.0f), updated.getItemMeta().getCustomModelDataComponent().getFloats());
+        assertTrue(StorageItemPresentation.onlyFirstModelChanged(old, updated));
+        assertFalse(StorageItemPresentation.equivalentPresentation(old, updated, "IE_ALUMINUM_SINGULARITY",
+                "IE_ALUMINUM_SINGULARITY"), "Ordinary matching remains strict");
+        assertFalse(StorageItemPresentation.onlyFirstModelChanged(old, modeled(item(false, "owner-b"), 2302010.0f)));
+        ItemStack count = item(false, "owner-a");
+        count.setAmount(18);
+        assertFalse(StorageItemPresentation.onlyFirstModelChanged(old, modeled(count, 2302010.0f)));
+        ItemStack protectedItem = item(false, "owner-a");
+        protectedItem.editMeta(meta -> meta.setUnbreakable(true));
+        assertFalse(StorageItemPresentation.onlyFirstModelChanged(old, modeled(protectedItem, 2302010.0f)));
+        assertFalse(StorageItemPresentation.onlyFirstModelChanged(old, modelReadFixture(item(false, "owner-a"),
+                List.of(2302010.0f, 56.0f), List.of("other:visual"), List.of(true), List.of(Color.RED))));
+        assertFalse(StorageItemPresentation.onlyFirstModelChanged(old, modelReadFixture(item(false, "owner-a"),
+                List.of(2302010.0f, 55.0f), List.of("different:visual"), List.of(true), List.of(Color.RED))));
+        assertFalse(StorageItemPresentation.onlyFirstModelChanged(old, modelReadFixture(item(false, "owner-a"),
+                List.of(2302010.0f, 55.0f), List.of("other:visual"), List.of(false), List.of(Color.RED))));
+        assertFalse(StorageItemPresentation.onlyFirstModelChanged(old, modelReadFixture(item(false, "owner-a"),
+                List.of(2302010.0f, 55.0f), List.of("other:visual"), List.of(true), List.of(Color.BLUE))));
+        assertFalse(StorageItemPresentation.onlyFirstModelChanged(old, modeled(item(false, "owner-a"), 2305095.0f)));
+        assertEquals(List.of(2305095.0f, 55.0f), old.getItemMeta().getCustomModelDataComponent().getFloats());
+        assertEquals(List.of(2302010.0f, 55.0f), updated.getItemMeta().getCustomModelDataComponent().getFloats());
+        verify(old, never()).setItemMeta(any());
+        verify(updated, never()).setItemMeta(any());
+    }
+
+    @Test void ownerRefreshCanAddMissingFirstModelWithoutRemovingOtherLanes() {
+        ItemStack old = modelReadFixture(item(false, "owner-a"), List.of(),
+                List.of("other:visual"), List.of(true), List.of(Color.RED));
+        ItemStack updated = modelReadFixture(item(false, "owner-a"), List.of(2302010.0f),
+                List.of("other:visual"), List.of(true), List.of(Color.RED));
+        assertTrue(StorageItemPresentation.onlyFirstModelChanged(old, updated));
     }
 
     @Test void differentSlimefunIdsAreNotInterchangeable() {
