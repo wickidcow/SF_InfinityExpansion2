@@ -221,6 +221,13 @@ public final class NativeModernizationProbe extends JavaPlugin implements Listen
         require(generator != null && target.equals(generator.getId()), "IE2 generator must be registered");
         require(SlimefunItem.getById("BASIC_COBBLE_GEN") == generator
             && target.equals(mapper.targetFor("BASIC_COBBLE_GEN")), "Historical IE1 generator must resolve");
+        var corePanel = SlimefunItem.getById("SOLAR_PANEL");
+        if (corePanel != null && "SOLAR_PANEL".equals(corePanel.getId())) {
+            require(mapper.targetFor("SOLAR_PANEL") == null && !mapper.resolvedAliases().containsKey("SOLAR_PANEL"),
+                "Core solar panel leaked into IE2 Doctor mappings");
+        }
+        require("IE_SOLAR_PANEL".equals(mapper.targetFor("BASIC_PANEL")),
+            "Historical IE1 panel alias must still resolve");
         var current = SlimefunItem.getById(extra);
         require(current == null || extra.equals(current.getId()), "IE2 claimed the ExtraTools generator");
         require(mapper.targetFor(extra) == null && !mapper.resolvedAliases().containsKey(extra),

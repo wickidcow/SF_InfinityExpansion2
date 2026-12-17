@@ -112,8 +112,10 @@ if 'postRegistrationMappingsEnabled' not in mapper or 'if (!postRegistrationMapp
     errors.append("post-registration generic migration gate is missing")
 if 'LegacyIdMapper.enablePostRegistrationMappings()' not in service:
     errors.append("full alias installation must enable generic migration only after registration")
-if 'fun resolvedStartupAliases()' not in mapper or '.filterValues { SlimefunItem.getById(it) != null }' not in mapper:
-    errors.append("startup alias set must be restricted to explicit resolved IE1 ids")
+if ('fun resolvedStartupAliases(): Map<String, String> = explicit' not in mapper
+        or mapper.count('.filter { (source, target) -> mayAlias(source, target) }') != 2
+        or 'target.id == targetId' not in mapper or 'owner === target' not in mapper):
+    errors.append("startup and Doctor aliases must check the canonical target and live owner")
 if 'installStartupAliases()' not in bridge or 'LegacyIdMapper.resolvedStartupAliases()' not in bridge:
     errors.append("startup-safe alias installation path is missing")
 if 'migrationService.installStartupAliases()' not in main_plugin:
