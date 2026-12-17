@@ -35,6 +35,8 @@ The maintained fork adds:
 - `/ie2 doctor` commands for status, scan, migration, and item/armor refresh;
 - compatibility aliases for legacy records that are encountered after the first migration pass.
 
+The original InfinityExpansion generator uses `BASIC_COBBLE_GEN`, which maps to `IE_COBBLESTONE_GENERATOR`. ExtraTools owns `COBBLESTONE_GENERATOR`. IE2 leaves that ID alone even when ExtraTools registers later in startup. Already converted items need individual review against a backup because the new ID alone cannot identify their previous owner.
+
 ### Recommended migration process
 
 1. Back up the complete server, worlds, Slimefun data/database, and plugin folders.

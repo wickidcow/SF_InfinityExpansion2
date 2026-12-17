@@ -18,6 +18,8 @@ import java.util.Map;
 import java.util.Objects;
 import me.mrCookieSlime.Slimefun.api.BlockStorage;
 import me.mrCookieSlime.Slimefun.api.inventory.BlockMenu;
+import net.guizhanss.infinityexpansion2.core.migration.LegacyIdMapper;
+import net.guizhanss.infinityexpansion2.core.migration.LegacyItemMigrator;
 import net.guizhanss.infinityexpansion2.core.menu.MenuLayout;
 import net.guizhanss.infinityexpansion2.core.persistent.PersistentStorageCacheType;
 import net.guizhanss.infinityexpansion2.core.recipes.MachineRecipe;
@@ -180,6 +182,7 @@ public final class NativeModernizationProbe extends JavaPlugin implements Listen
             require(actual.getItemMeta().lore().getFirst().hoverEvent()!=null,"restart preserves hover event");
             require("keep insertion".equals(actual.getItemMeta().lore().getFirst().insertion()),"restart preserves insertion");
         }
+        checkLegacyGeneratorIdentity();
         checkNativeCosmeticPresentation();
         checkNativeHistoricalChineseStorageSafety();
         checkNativeGeoQuarryRegisteredTemplateParity();
@@ -209,6 +212,47 @@ public final class NativeModernizationProbe extends JavaPlugin implements Listen
         results.add("PASS "+phase+": native metadata, registry, oscillator, cancellable event, stored identity and menu persistence");
     }
 
+
+    private void checkLegacyGeneratorIdentity() {
+        String extra = "COBBLESTONE_GENERATOR";
+        String target = "IE_COBBLESTONE_GENERATOR";
+        var mapper = LegacyIdMapper.INSTANCE;
+        var generator = SlimefunItem.getById(target);
+        require(generator != null && target.equals(generator.getId()), "IE2 generator must be registered");
+        require(SlimefunItem.getById("BASIC_COBBLE_GEN") == generator
+            && target.equals(mapper.targetFor("BASIC_COBBLE_GEN")), "Historical IE1 generator must resolve");
+        var corePanel = SlimefunItem.getById("SOLAR_PANEL");
+        if (corePanel != null && "SOLAR_PANEL".equals(corePanel.getId())) {
+            require(mapper.targetFor("SOLAR_PANEL") == null && !mapper.resolvedAliases().containsKey("SOLAR_PANEL"),
+                "Core solar panel leaked into IE2 Doctor mappings");
+        }
+        require("IE_SOLAR_PANEL".equals(mapper.targetFor("BASIC_PANEL")),
+            "Historical IE1 panel alias must still resolve");
+        var current = SlimefunItem.getById(extra);
+        require(current == null || extra.equals(current.getId()), "IE2 claimed the ExtraTools generator");
+        require(mapper.targetFor(extra) == null && !mapper.resolvedAliases().containsKey(extra),
+            "ExtraTools generator must stay outside IE2 migration and Doctor mappings");
+
+        // Older core fixtures may not include ExtraTools. Keep its historical ID
+        // protected even if the owning addon is absent when IE2 sees the item.
+        var item = current == null ? new ItemStack(Material.POLISHED_ANDESITE) : mutableRecipeStack(current.getItem());
+        item.setAmount(17);
+        item.editMeta(meta -> {
+            var pdc = meta.getPersistentDataContainer();
+            if (current == null) {
+                pdc.set(NamespacedKey.fromString("slimefun:slimefun_item"), PersistentDataType.STRING, extra);
+            }
+            pdc.set(OWNER, PersistentDataType.LONG, 731L);
+        });
+        var before = item.serializeAsBytes();
+        var result = new LegacyItemMigrator().migrate(item, true);
+        require(result != null && extra.equals(result.getFromId()) && result.getToId() == null && !result.getChanged()
+            && java.util.Arrays.equals(before, item.serializeAsBytes())
+            && java.util.Arrays.equals(before, result.getItem().serializeAsBytes()),
+            "IE2 refresh changed an owner-tagged ExtraTools generator");
+        results.add("PASS " + phase + " preserved 17 tagged ExtraTools generators and the original IE1 generator alias"
+            + " (ExtraTools registered=" + (current != null) + ")");
+    }
 
     /**
      * Run the real released-core Slimefun ItemDataService and Paper ItemMeta

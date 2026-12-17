@@ -14,6 +14,10 @@ object LegacyIdMapper {
     @Volatile
     private var postRegistrationMappingsEnabled = false
 
+    // ExtraTools registers this ID after IE2 can publish aliases on Slimefun Legacy.
+    // IE1 used BASIC_COBBLE_GEN. Never infer ownership from the shared suffix.
+    private const val EXTRA_TOOLS_GENERATOR = "COBBLESTONE_GENERATOR"
+
     private val explicit = linkedMapOf(
         // Renamed core materials / workbench
         "INFINITE_INGOT" to "IE_INFINITY_INGOT",
@@ -79,7 +83,7 @@ object LegacyIdMapper {
 
     /** Returns an existing IE2 id for a legacy id, or null when no safe mapping exists. */
     fun targetFor(sourceId: String?): String? {
-        if (sourceId.isNullOrBlank() || sourceId.startsWith("IE_")) return null
+        if (sourceId.isNullOrBlank() || sourceId.startsWith("IE_") || sourceId == EXTRA_TOOLS_GENERATOR) return null
 
         /*
          * Never migrate an id that is canonically owned by another registered addon.
@@ -90,7 +94,7 @@ object LegacyIdMapper {
         if (currentOwner != null && currentOwner.id == sourceId) return null
 
         explicit[sourceId]?.let { target ->
-            if (SlimefunItem.getById(target) != null) return target
+            if (mayAlias(sourceId, target)) return target
         }
 
         // Do not guess generic aliases until addon registration has completed. Before that
@@ -101,19 +105,27 @@ object LegacyIdMapper {
         if (sourceId.endsWith("_DATA_CARD") && sourceId != "EMPTY_DATA_CARD") {
             val mob = sourceId.removeSuffix("_DATA_CARD")
             val target = "IE_MOB_DATA_CARD_$mob"
-            if (SlimefunItem.getById(target) != null) return target
+            if (mayAlias(sourceId, target)) return target
         }
 
         // IE1 dynamic oscillators were QUARRY_OSCILLATOR_DIAMOND, ...
         if (sourceId.startsWith("QUARRY_OSCILLATOR_")) {
             val resource = sourceId.removePrefix("QUARRY_OSCILLATOR_")
             val target = "IE_OSCILLATOR_$resource"
-            if (SlimefunItem.getById(target) != null) return target
+            if (mayAlias(sourceId, target)) return target
         }
 
         // The common migration path: IE1 FOO -> IE2 IE_FOO.
         val prefixed = "IE_$sourceId"
-        return prefixed.takeIf { SlimefunItem.getById(it) != null }
+        return prefixed.takeIf { mayAlias(sourceId, it) }
+    }
+
+    // A non-IE item such as core SOLAR_PANEL can share an IE2 suffix. The legacy
+    // registry and both Doctor providers must agree with the live lookup.
+    private fun mayAlias(sourceId: String, targetId: String): Boolean {
+        val target = SlimefunItem.getById(targetId) ?: return false
+        val owner = SlimefunItem.getById(sourceId)
+        return target.id == targetId && (owner == null || owner === target)
     }
 
     fun enablePostRegistrationMappings() {
@@ -127,7 +139,7 @@ object LegacyIdMapper {
      * the same server startup.
      */
     fun resolvedStartupAliases(): Map<String, String> = explicit
-        .filterValues { SlimefunItem.getById(it) != null }
+        .filter { (source, target) -> mayAlias(source, target) }
 
     /** All aliases that can currently be resolved to a registered IE2 item. */
     fun resolvedAliases(): Map<String, String> {
@@ -139,7 +151,8 @@ object LegacyIdMapper {
 
         val registryIds = registeredIds()
         registryIds.filter { it.startsWith("IE_") }.forEach { newId ->
-            aliases.putIfAbsent(newId.removePrefix("IE_"), newId)
+            val unprefixed = newId.removePrefix("IE_")
+            if (unprefixed != EXTRA_TOOLS_GENERATOR) aliases.putIfAbsent(unprefixed, newId)
 
             if (newId.startsWith("IE_MOB_DATA_CARD_") && newId != "IE_MOB_DATA_CARD_EMPTY") {
                 aliases.putIfAbsent("${newId.removePrefix("IE_MOB_DATA_CARD_")}_DATA_CARD", newId)
@@ -149,7 +162,7 @@ object LegacyIdMapper {
             }
         }
 
-        return aliases
+        return aliases.filter { (source, target) -> mayAlias(source, target) }
     }
 
     private fun registeredIds(): Set<String> = runCatching {

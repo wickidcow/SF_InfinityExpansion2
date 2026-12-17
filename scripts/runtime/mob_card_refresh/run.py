@@ -10,6 +10,31 @@ import sys
 import zipfile
 
 
+# Explicit vanilla classic-flat layers; an empty generator-settings object
+# produces a codec error on modern Paper even when the server falls back.
+FLAT_WORLD_SETTINGS = json.dumps({
+    "biome": "minecraft:plains",
+    "layers": [
+        {"block": "minecraft:bedrock", "height": 1},
+        {"block": "minecraft:dirt", "height": 2},
+        {"block": "minecraft:grass_block", "height": 1},
+    ],
+    "features": False,
+    "lakes": False,
+    "structure_overrides": [],
+}, separators=(",", ":"))
+
+
+def verify_flat_world_log(log: Path) -> None:
+    """Reject the known flat-generator codec error after the JVM has exited."""
+    if not log.is_file() or log.stat().st_size == 0:
+        raise RuntimeError(f"Missing or empty native card console: {log}")
+    with log.open(encoding="utf-8", errors="replace") as console:
+        for line in console:
+            if "No key layers in MapLike" in line:
+                raise RuntimeError(f"Flat-world settings rejected by server: {log}: {line.strip()}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("runtime", "paper-source", "core", "ie2", "java-home", "kotlin-stdlib", "kotlin-reflect"):
@@ -43,7 +68,9 @@ def main() -> int:
     (runtime / "eula.txt").write_text("eula=true\n")
     (runtime / "server.properties").write_text(
         "server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\nenforce-secure-profile=false\n"
-        "level-type=minecraft:flat\ngenerate-structures=false\nview-distance=2\nsimulation-distance=2\n"
+        "level-type=minecraft:flat\n"
+        f"generator-settings={FLAT_WORLD_SETTINGS}\n"
+        "generate-structures=false\nview-distance=2\nsimulation-distance=2\n"
         "spawn-protection=0\nmax-tick-time=120000\nenable-rcon=false\nenable-query=false\nenable-status=false\n"
     )
     data = plugins / "InfinityExpansion2"
@@ -106,6 +133,7 @@ probe_config_neutral:
                 process.wait()
             print("Native card probe timed out; inspect", runtime / "console.log")
             return 1
+    verify_flat_world_log(runtime / "console.log")
     result = plugins / "NativeMobCardRefreshProbe/results.txt"
     if result.exists():
         print(result.read_text())
