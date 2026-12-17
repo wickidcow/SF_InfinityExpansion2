@@ -14,6 +14,10 @@ object LegacyIdMapper {
     @Volatile
     private var postRegistrationMappingsEnabled = false
 
+    // ExtraTools registers this ID after IE2 can publish aliases on Slimefun Legacy.
+    // IE1 used BASIC_COBBLE_GEN. Never infer ownership from the shared suffix.
+    private const val EXTRA_TOOLS_GENERATOR = "COBBLESTONE_GENERATOR"
+
     private val explicit = linkedMapOf(
         // Renamed core materials / workbench
         "INFINITE_INGOT" to "IE_INFINITY_INGOT",
@@ -79,7 +83,7 @@ object LegacyIdMapper {
 
     /** Returns an existing IE2 id for a legacy id, or null when no safe mapping exists. */
     fun targetFor(sourceId: String?): String? {
-        if (sourceId.isNullOrBlank() || sourceId.startsWith("IE_")) return null
+        if (sourceId.isNullOrBlank() || sourceId.startsWith("IE_") || sourceId == EXTRA_TOOLS_GENERATOR) return null
 
         /*
          * Never migrate an id that is canonically owned by another registered addon.
@@ -139,7 +143,8 @@ object LegacyIdMapper {
 
         val registryIds = registeredIds()
         registryIds.filter { it.startsWith("IE_") }.forEach { newId ->
-            aliases.putIfAbsent(newId.removePrefix("IE_"), newId)
+            val unprefixed = newId.removePrefix("IE_")
+            if (unprefixed != EXTRA_TOOLS_GENERATOR) aliases.putIfAbsent(unprefixed, newId)
 
             if (newId.startsWith("IE_MOB_DATA_CARD_") && newId != "IE_MOB_DATA_CARD_EMPTY") {
                 aliases.putIfAbsent("${newId.removePrefix("IE_MOB_DATA_CARD_")}_DATA_CARD", newId)
