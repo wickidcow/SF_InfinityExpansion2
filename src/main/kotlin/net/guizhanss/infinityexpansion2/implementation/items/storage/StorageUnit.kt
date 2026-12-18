@@ -7,6 +7,7 @@ import io.github.thebusybiscuit.slimefun4.api.items.SlimefunItem
 import io.github.thebusybiscuit.slimefun4.api.items.SlimefunItemStack
 import io.github.thebusybiscuit.slimefun4.api.recipes.RecipeType
 import io.github.thebusybiscuit.slimefun4.core.attributes.DistinctiveItem
+import io.github.thebusybiscuit.slimefun4.implementation.Slimefun
 import io.github.thebusybiscuit.slimefun4.libraries.dough.blocks.BlockPosition
 import io.github.thebusybiscuit.slimefun4.libraries.dough.data.persistent.PersistentDataAPI
 import io.github.thebusybiscuit.slimefun4.utils.ChestMenuUtils
@@ -21,8 +22,6 @@ import net.guizhanss.guizhanlib.kt.slimefun.extensions.isSlimefunItem
 import net.guizhanss.guizhanlib.kt.slimefun.extensions.position
 import net.guizhanss.guizhanlib.kt.slimefun.items.builder.asMaterialType
 import net.guizhanss.guizhanlib.kt.slimefun.utils.getBlockMenu
-import net.guizhanss.guizhanlib.kt.slimefun.utils.getBoolean
-import net.guizhanss.guizhanlib.kt.slimefun.utils.getInt
 import net.guizhanss.guizhanlib.kt.slimefun.utils.setBoolean
 import net.guizhanss.guizhanlib.kt.slimefun.utils.setInt
 import net.guizhanss.guizhanlib.slimefun.machines.MenuBlock
@@ -120,11 +119,7 @@ class StorageUnit(
             false
         }
 
-        val cache = _caches[menu.position] ?: addCache(menu)
-        // ITEM_SLOT is also the existing persisted template, not only a GUI icon.
-        // Initialize it even when nobody has opened this menu.
-        menu.persistTemplate(cache)
-        menu.updateDisplay(cache)
+        restoreCache(menu)
     }
 
     override fun getInputSlots(menu: DirtyChestMenu, item: ItemStack): IntArray {
@@ -241,13 +236,22 @@ class StorageUnit(
     override fun onPlace(e: BlockPlaceEvent, b: Block) {
         val item = e.itemInHand
         val meta = item.itemMeta
-        val cache = PersistentDataAPI.get(meta, STORAGE_KEY, PersistentStorageCacheType.TYPE) ?: return
+        if (!meta.persistentDataContainer.has(STORAGE_KEY)) return
+        val cache = StorageCacheRecovery.readShell(item, meta) ?: return
 
-        b.location.save(cache)
+        // Placement can run before or after menu initialization. Only this block record
+        // may consume the filled shell's template, never a later unit at this position.
+        val owner = Slimefun.getDatabaseManager().blockDataController.getBlockDataFromCache(b.location)
+        if (owner == null || owner.sfId != id || owner.isPendingRemove || !owner.isDataLoaded ||
+            cache.limit != capacity) {
+            e.isCancelled = true
+            InfinityExpansion2.instance.logger.severe("Storage placement could not be verified at ${b.location}.")
+            return
+        }
+        cache.pendingPlacement = java.lang.ref.WeakReference(owner)
         _caches[BlockPosition(b)] = cache
-        // Some cores initialize the menu before the placement callback; others
-        // schedule it afterwards. Cover both without opening or repainting the GUI.
-        b.getBlockMenu()?.persistTemplate(cache)
+        b.location.save(cache)
+        owner.blockMenu?.let { restoreCache(it) }
     }
 
     override fun onBreak(e: BlockBreakEvent, menu: BlockMenu) {
@@ -518,38 +522,46 @@ class StorageUnit(
     /**
      * Create the [StorageCache] instance based on the given [menu] and add it to the cache map.
      */
-    private fun addCache(menu: BlockMenu): StorageCache {
-        val loc = menu.location
-        val amount = loc.getInt(BS_AMOUNT)
-        val voidExcess = loc.getBoolean(BS_VOID)
-        val item: ItemStack? = menu.getItemInSlot(ITEM_SLOT)
-
-        val cache = createCache(item, menu, amount, voidExcess)
-        Debug.log(DebugCase.STORAGE_UNIT, "created cache at $loc: $cache")
-        if (cache.hasUnassignedItems()) {
-            // Report once per cache load, not on every ticker or transfer attempt.
-            InfinityExpansion2.instance.logger.severe(
-                "Storage Unit at $loc retains ${cache.amount} item(s) without a saved item identity. " +
-                    "Input, interaction and player-break operations are blocked. Preserve the storage and backups for inspection; no replacement type was inferred."
+    private fun restoreCache(menu: BlockMenu) {
+        val position = menu.position
+        val current = _caches[position]
+        var amount: String? = null
+        var void: String? = null
+        try {
+            // The core hydrates block data before calling the menu preset. Never force a load.
+            val data = Slimefun.getDatabaseManager().blockDataController.getBlockDataFromCache(menu.location)
+            check(data != null && data.isDataLoaded && !data.isPendingRemove && data.sfId == id &&
+                (data.blockMenu == null || data.blockMenu === menu)) { "storage owner unavailable or replaced" }
+            amount = data.getData(BS_AMOUNT)
+            void = data.getData(BS_VOID)
+            val encoded = menu.getItemInSlot(ITEM_SLOT)
+            val decoded = if (encoded == null || encoded.type.isAir) null else {
+                check(encoded.amount == 1 && encoded.isDisplayItem()) { "invalid private display count or marker" }
+                val item = encoded.removeDisplayItem()
+                if (item.type != NO_ITEM.type) item else {
+                    check(item.isSimilar(NO_ITEM.removeDisplayItem())) { "ambiguous barrier template" }
+                    null
+                }
+            }
+            val placing = current != null && current.pendingPlacement?.get() === data
+            val template = if (placing && decoded == null) current.itemStack else decoded
+            val cache = StorageCacheRecovery.restore(
+                amount, void, data.getData("stored"), capacity, template, current, placing
             )
-        }
-
-        _caches[menu.position] = cache
-        return cache
-    }
-
-    /**
-     * Create a new [StorageCache] instance with the given [item], [amount], [capacity], and [voidExcess].
-     */
-    private fun createCache(item: ItemStack?, menu: BlockMenu, amount: Int, voidExcess: Boolean): StorageCache {
-        return if (item.isAir() || isSimilar(item, NO_ITEM)) {
-            menu.addItem(ITEM_SLOT, NO_ITEM)
-            StorageCache(null, amount, capacity, voidExcess)
-        } else {
-            val cache = StorageCache(item.removeDisplayItem(), amount, capacity, voidExcess)
-
-            menu.updateDisplay(cache, true)
-            cache
+            if (placing && decoded == null) menu.persistTemplate(cache)
+            else if (encoded.isAir()) menu.addItem(ITEM_SLOT, NO_ITEM)
+            cache.pendingPlacement = null
+            _caches[position] = cache
+        } catch (failure: RuntimeException) {
+            // A sentinel is never persisted. Retain the original object on a conflicting reload.
+            val held = current ?: StorageCache(null, amount?.toIntOrNull() ?: -1, capacity, void == "true")
+            held.blockUnverifiedTransfer()
+            held.pendingPlacement = null
+            _caches[position] = held
+            InfinityExpansion2.instance.logger.severe(
+                "Storage Unit at ${menu.location} held: ${failure.message}. " +
+                    "Preserve the storage and backups for inspection. No balance was inferred."
+            )
         }
     }
 
@@ -812,6 +824,7 @@ class StorageUnit(
             val storage = request.slimefunItem as StorageUnit
             val cache = storage.caches[menu.position] ?: return "Invalid Storage Unit"
 
+            if (cache.hasBlockedTransfer() || cache.hasUnassignedItems()) return "Storage held for inspection"
             if (cache.isEmpty()) return "Empty"
 
             val response = mutableListOf<String>()

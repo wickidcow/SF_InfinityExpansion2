@@ -19,6 +19,7 @@ import net.guizhanss.infinityexpansion2.implementation.listeners.BowItemListener
 import net.guizhanss.infinityexpansion2.implementation.listeners.InfinityMatrixListener
 import net.guizhanss.infinityexpansion2.implementation.listeners.MobDataCardRefreshListener
 import net.guizhanss.infinityexpansion2.implementation.listeners.SlimefunRegistryListener
+import net.guizhanss.infinityexpansion2.implementation.listeners.StoragePlacementGuard
 import net.guizhanss.infinityexpansion2.implementation.listeners.TranslationsLoadListener
 import net.guizhanss.infinityexpansion2.implementation.listeners.VeinMinerListener
 import net.guizhanss.infinityexpansion2.implementation.setup.DynamicItemSetup
@@ -159,6 +160,7 @@ class InfinityExpansion2 : AbstractAddon(
         InfinityMatrixListener(this)
         MobDataCardRefreshListener(this)
         SlimefunRegistryListener(this)
+        server.pluginManager.registerEvents(StoragePlacementGuard(), this)
         TranslationsLoadListener(this)
         VeinMinerListener(this)
     }

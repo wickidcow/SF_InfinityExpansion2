@@ -17,7 +17,8 @@ ANNOTATION = '            @Deprecated("Compatibility bridge; use the block-data 
 BASELINE = {
     'machines/PoweredBedrock.kt': '291143e75447d7ffc22f92fbbe7796a5005cf676',
     'sfextension/NetherStarReactor.kt': '782186939da6ce0f2df80cf94064b02a3c07149e',
-    'storage/StorageUnit.kt': '57a674fd27514fb4f085fefa220d85d45a3ecea5',
+    # Normalized source after the placement and cache restoration changes.
+    'storage/StorageUnit.kt': '570bd4984d5be7ad367feba4271d1338203062e6',
 }
 
 
@@ -30,6 +31,11 @@ def once(text, old, new):
 def verify_sources():
     for path, expected in BASELINE.items():
         text = (ROOT / path).read_text(encoding='utf-8')
+        if path == 'storage/StorageUnit.kt':
+            # Independently pin the complete 2.0.25 production ticker (86d4ef84).
+            ticker = text[text.index("    private fun tick(b: Block) {"):text.index("    override fun onPlace(")]
+            if hashlib.sha256(ticker.encode()).hexdigest() != "6347f49bd00582651726a32cd119deccec511dd8d4b608989c9d22ce8596dae2":
+                raise AssertionError("Cache recovery must not change ordinary storage ticks")
         # Undo exactly the newly reviewed opt-in cosmetic presentation repair
         # before asserting the original historical storage ticker body hash.
         # An extra or altered ticker mutation is still rejected byte-for-byte.
