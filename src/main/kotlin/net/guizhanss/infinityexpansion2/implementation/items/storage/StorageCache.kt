@@ -1,10 +1,12 @@
 package net.guizhanss.infinityexpansion2.implementation.items.storage
 
+import com.xzavier0722.mc.plugin.slimefun4.storage.controller.SlimefunBlockData
 import io.github.thebusybiscuit.slimefun4.libraries.dough.items.ItemUtils
 import net.guizhanss.guizhanlib.kt.minecraft.extensions.isAir
 import net.guizhanss.infinityexpansion2.InfinityExpansion2
 import net.guizhanss.infinityexpansion2.utils.constant.Strings
 import net.guizhanss.infinityexpansion2.utils.items.ModernText
+import java.lang.ref.WeakReference
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.ItemMeta
 
@@ -16,6 +18,7 @@ class StorageCache(
 ) {
 
     // Runtime ownership/incident guard only; preserve the existing storage data format.
+    @Volatile internal var pendingPlacement: WeakReference<SlimefunBlockData>? = null
     @Volatile private var withdrawalActive = false
     @Volatile private var inputActive = false
     @Volatile private var transferUnverified = false
@@ -30,7 +33,9 @@ class StorageCache(
      */
     fun hasInvalidBalance() = limit <= 0 || amount < 0 || amount > limit
 
-    fun hasBlockedTransfer() = withdrawalActive || inputActive || transferUnverified || hasInvalidBalance()
+    fun hasBlockedTransfer() = pendingPlacement != null || hasTransferConflict()
+
+    internal fun hasTransferConflict() = withdrawalActive || inputActive || transferUnverified || hasInvalidBalance()
 
     @Synchronized
     fun beginInputReceipt(): Boolean {
