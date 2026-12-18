@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   source-evidence:
-    if: startsWith(github.head_ref, 'release/ie2-modernization-') || startsWith(github.head_ref, 'release/ie2-v2.0.22-') || startsWith(github.head_ref, 'release/ie2-v2.0.23-') || startsWith(github.head_ref, 'release/ie2-v2.0.24-')
+    if: startsWith(github.head_ref, 'release/ie2-modernization-') || startsWith(github.head_ref, 'release/ie2-v2.0.22-') || startsWith(github.head_ref, 'release/ie2-v2.0.23-') || startsWith(github.head_ref, 'release/ie2-v2.0.24-') || startsWith(github.head_ref, 'release/ie2-v2.0.25-')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -16,13 +16,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: wickidcow/Slimefun-Legacy
-          ref: c12b12798f7a0edf6ea724ada510ee98f9663cee
+          ref: a4a832757c819fd7df08faa130c1fdce694e0abf
           path: .deps/core
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
           repository: wickidcow/SF_NetworksExp
-          ref: ed1ba235701b3e5ea5e47b74d855376c084aba8e
+          ref: f6b316e544c7208d6478eba40c0027187ef7d1bf
           path: .deps/networks
           persist-credentials: false
       - name: Archive tracked source only
