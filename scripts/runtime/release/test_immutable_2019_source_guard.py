@@ -142,7 +142,11 @@ class ImmutableIE2ReleaseSourceTests(unittest.TestCase):
         self.assertIn('VERSION: "2.0.25"', workflow)
         self.assertIn('OUTPUT_NAME: "SF_InfinityExpansion2.0.25.jar"', workflow)
         self.assertIn('orElse("2.0.25").get()', (ROOT / "build.gradle.kts").read_text(encoding="utf-8"))
-        self.assertEqual(4, workflow.count("-PbuildVersion=2.0.25"))
+        builds = [line for line in workflow.splitlines() if "./gradlew clean " in line]
+        self.assertEqual(5, len(builds))
+        for build in builds:
+            self.assertEqual(["-PbuildVersion=2.0.25"],
+                             [arg for arg in build.split() if arg.startswith("-PbuildVersion=")])
         publisher = workflow.split("  publish:\n    name: Publish validated immutable IE2 release", 1)[1]
         self.assertIn("needs: [compatibility, source-safety, native-runtime]", publisher)
         self.assertIn("github.event_name == 'workflow_dispatch' && inputs.publish == true", publisher)

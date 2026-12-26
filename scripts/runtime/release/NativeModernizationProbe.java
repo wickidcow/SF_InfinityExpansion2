@@ -32,6 +32,7 @@ import net.guizhanss.infinityexpansion2.implementation.items.storage.StorageForg
 import net.guizhanss.infinityexpansion2.implementation.items.machines.GeoQuarry;
 import net.guizhanss.infinityexpansion2.implementation.items.storage.StorageUnit;
 import net.guizhanss.infinityexpansion2.implementation.items.tools.Oscillator;
+import net.guizhanss.infinityexpansion2.implementation.items.gear.BowIceEffect;
 import net.guizhanss.infinityexpansion2.utils.events.BowDamageEvents;
 import net.guizhanss.infinityexpansion2.utils.items.ModernText;
 import net.guizhanss.infinityexpansion2.utils.storage.StoredBlockLookup;
@@ -198,6 +199,17 @@ public final class NativeModernizationProbe extends JavaPlugin implements Listen
         var victim=location.getWorld().spawn(location.clone().add(2,0,0),Cow.class);
         try {
             double health=victim.getHealth();
+            var ice=BowIceEffect.INSTANCE;
+            var expectedEffect=switch (Bukkit.getMinecraftVersion()) {
+                case "1.21.11" -> "STEP_SOUND";
+                case "26.2" -> "DESTROY_BLOCK";
+                default -> "DESTROY_BLOCK_WITH_SOUND";
+            };
+            require(ice.getEffect().name().equals(expectedEffect) && ice.getEffect().getId()==2001,
+                "bow selects the sound and particles for block break event 2001");
+            ice.play(victim);
+            require(victim.getHealth()==health,"ice effects do not cause damage");
+            results.add("PASS "+phase+": bow ice effect "+expectedEffect+" (2001)");
             var source=BowDamageEvents.explosionSource(attacker);
             require(source.getDirectEntity()==attacker,"native explosion source retains direct entity");
             require(source.getCausingEntity()==attacker,"native explosion source retains causing entity");

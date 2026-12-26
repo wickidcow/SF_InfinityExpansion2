@@ -30,8 +30,8 @@ permissions:
 env:
   VERSION: "2.0.25"
   OUTPUT_NAME: "SF_InfinityExpansion2.0.25.jar"
-  CORE_HEAD: a4a832757c819fd7df08faa130c1fdce694e0abf
-  NETWORKS_HEAD: f6b316e544c7208d6478eba40c0027187ef7d1bf
+  CORE_HEAD: 426ccf38b2d2c8f1240c73c67e7d87fd2eab2960
+  NETWORKS_HEAD: 4095d505a0b94b14e7efb797c57c72a1129cd521
 
 jobs:
   compatibility:
@@ -78,12 +78,20 @@ jobs:
           set -euo pipefail
           ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion=2.0.25 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee baseline-compile.log
           python3 scripts/verify_owned_deprecations.py baseline-compile.log
+      - name: Verify Paper 26.4.1 beta compilation and known ABI diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.4.1.build.90-beta -PtargetJvm=25 -PbuildVersion=2.0.25 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee paper-26.4.1-compile.log
+          python3 scripts/verify_owned_deprecations.py paper-26.4.1-compile.log
       - name: Retain compiler deprecation evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ie2-baseline-compiler-diagnostics
-          path: baseline-compile.log
+          path: |
+            baseline-compile.log
+            paper-26.4.1-compile.log
           if-no-files-found: warn
       - name: Verify Paper 26.2 compilation
         run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.2.build.+ -PtargetJvm=25 -PbuildVersion=2.0.25 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
@@ -143,6 +151,13 @@ jobs:
           test -s "$JAR"
           test "$(find build/libs -maxdepth 1 -type f -name '*.jar' | wc -l)" -eq 1
           python3 scripts/verify_java21_distribution.py "$JAR"
+          # Kotlin can compile an obsolete enum field without a deprecation diagnostic.
+          GEAR=net.guizhanss.infinityexpansion2.implementation.items.gear
+          javap -classpath "$JAR" -p -v "$GEAR.InfinityBow" "$GEAR.BowIceEffect" > bow-bytecode.txt
+          if grep -E 'Fieldref .*org/bukkit/Effect[.](STEP_SOUND|DESTROY_BLOCK|DESTROY_BLOCK_WITH_SOUND):' bow-bytecode.txt; then
+            echo "Bow must resolve event 2001 on the running Paper API" >&2
+            exit 1
+          fi
           jar tf "$JAR" | grep -Fxq 'plugin.yml'
           jar tf "$JAR" | grep -Fxq 'mob-simulation-modern.yml'
           jar tf "$JAR" | grep -Fxq 'net/guizhanss/infinityexpansion2/libs/guizhanlib/slimefun/addon/AbstractAddon.class'
@@ -209,6 +224,9 @@ jobs:
             java: '25'
           - paper: '26.3'
             java: '25'
+          # Exact beta build and SHA-256 are checked in prepare_paper.py.
+          - paper: '26.4.1'
+            java: '25'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -233,7 +251,7 @@ jobs:
           set -euo pipefail
           (cd native-deps && sha256sum -c SHA256SUMS)
           test -s "native-input/${OUTPUT_NAME}"
-      - name: Prepare checksum-verified official stable Paper
+      - name: Prepare checksum-verified stable Paper or pinned 26.4.1 beta
         run: python3 scripts/runtime/release/prepare_paper.py --version "${{ matrix.paper }}" --directory .native/paper-cache --java-home "$JAVA_HOME"
       - name: Native item tests and two live database restart phases
         run: |
