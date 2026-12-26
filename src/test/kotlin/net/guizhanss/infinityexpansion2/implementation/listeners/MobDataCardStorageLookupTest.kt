@@ -3,11 +3,14 @@ package net.guizhanss.infinityexpansion2.implementation.listeners
 import com.xzavier0722.mc.plugin.slimefun4.storage.controller.BlockDataController
 import com.xzavier0722.mc.plugin.slimefun4.storage.controller.SlimefunBlockData
 import io.github.thebusybiscuit.slimefun4.implementation.Slimefun
+import net.guizhanss.infinityexpansion2.utils.items.ModernItems
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.NamespacedKey
 import org.bukkit.block.Container
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
+import org.bukkit.persistence.PersistentDataType
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -50,7 +53,7 @@ class MobDataCardStorageLookupTest {
         MobDataCardRefreshListener(
             plugin,
             refresh = { item ->
-                if (item.type == Material.IRON_CHESTPLATE) item.clone().apply { type = Material.DIAMOND_CHESTPLATE }
+                if (item.type == Material.IRON_CHESTPLATE) ModernItems.withType(item, Material.DIAMOND_CHESTPLATE)
                 else null
             },
             isRefreshEnabled = { true },
@@ -72,6 +75,22 @@ class MobDataCardStorageLookupTest {
         assertEquals(ItemStack(Material.DIAMOND_CHESTPLATE, 13), barrel.getItem(0))
         verify(controller).getBlockData(location)
         verifyNoMoreInteractions(controller)
+    }
+
+    @Test
+    fun queuedRefreshRetainsTypedAddonDataAndQuantity() {
+        val key = NamespacedKey("otheraddon", "owner")
+        val original = ItemStack(Material.IRON_CHESTPLATE, 13)
+        val meta = original.itemMeta
+        meta.persistentDataContainer.set(key, PersistentDataType.LONG, Long.MAX_VALUE)
+        assertTrue(original.setItemMeta(meta))
+        barrel.setItem(0, original)
+        openAndDrain()
+        val updated = requireNotNull(barrel.getItem(0))
+        assertEquals(Material.DIAMOND_CHESTPLATE, updated.type)
+        assertEquals(13, updated.amount)
+        assertEquals(Long.MAX_VALUE, updated.itemMeta.persistentDataContainer.get(key, PersistentDataType.LONG))
+        assertEquals(Material.IRON_CHESTPLATE, original.type)
     }
 
     @Test

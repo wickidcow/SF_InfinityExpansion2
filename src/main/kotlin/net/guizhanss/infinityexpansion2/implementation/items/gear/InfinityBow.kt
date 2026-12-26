@@ -15,8 +15,6 @@ import net.guizhanss.guizhanlib.minecraft.utils.compatibility.ParticleX
 import net.guizhanss.infinityexpansion2.core.items.attributes.BowItem
 import net.guizhanss.infinityexpansion2.core.items.handlers.BowShootHandler
 import org.bukkit.Bukkit
-import org.bukkit.Effect
-import org.bukkit.Material
 import org.bukkit.SoundCategory
 import org.bukkit.entity.ArmorStand
 import org.bukkit.entity.Entity
@@ -86,8 +84,7 @@ class InfinityBow(
             target.setFreezeTicks(60)
         }
 
-        target.world.playEffect(target.location, Effect.STEP_SOUND, Material.ICE)
-        target.world.playEffect(target.eyeLocation, Effect.STEP_SOUND, Material.ICE)
+        BowIceEffect.play(target)
         target.addPotionEffect(buildPotionEffect("slowness", 20 * 2, 10))
         target.addPotionEffect(buildPotionEffect("jump_boost", 20 * 2, -10))
     }

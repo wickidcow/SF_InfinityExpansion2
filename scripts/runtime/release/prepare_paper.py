@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checksum-verify an official stable Paper build and prepare only its disposable runtime cache."""
+"""Checksum-verify an official stable or explicitly pinned beta Paper build and prepare only its disposable runtime cache."""
 import argparse
 import hashlib
 import json
@@ -11,7 +11,11 @@ import time
 import urllib.request
 from urllib.parse import urlparse
 
-USER_AGENT='InfinityExpansion2-CI/2.0.17 (https://github.com/wickidcow/SF_InfinityExpansion2)'
+STABLE_VERSIONS=('1.21.11','26.2','26.3')
+BETA_VERSION='26.4.1'
+BETA_BUILD=90
+BETA_SHA256='4fe63c65668d856c61fb827bdeaaad4388b3ef42a5ee7be0b49bf7aebe0dc52d'
+USER_AGENT='InfinityExpansion2-CI/2.0.25 (https://github.com/wickidcow/SF_InfinityExpansion2)'
 
 
 def fetch(url):
@@ -26,20 +30,35 @@ def fetch(url):
     raise RuntimeError('Unable to retrieve official Paper artifact') from error
 
 
+def select_build(version):
+    endpoint=f'https://fill.papermc.io/v3/projects/paper/versions/{version}/builds'
+    if version==BETA_VERSION:
+        build=json.loads(fetch(f'{endpoint}/{BETA_BUILD}'))
+        if (not isinstance(build,dict) or build.get('id')!=BETA_BUILD
+                or build.get('channel')!='BETA'
+                or build['downloads']['server:default']['checksums']['sha256']!=BETA_SHA256):
+            raise RuntimeError('Unexpected Paper beta build or checksum')
+        return build
+    if version not in STABLE_VERSIONS:
+        raise ValueError('Unsupported Paper version')
+    builds=json.loads(fetch(endpoint))
+    if not isinstance(builds,list):raise RuntimeError('Unexpected official build metadata')
+    stable=[build for build in builds if build.get('channel')=='STABLE']
+    if not stable:raise RuntimeError('No official stable build for requested version; no fallback permitted')
+    return stable[0]
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--version',required=True,choices=['1.21.11','26.2','26.3'])
+    parser.add_argument('--version',required=True,choices=(*STABLE_VERSIONS,BETA_VERSION))
     parser.add_argument('--directory',required=True,type=Path)
     parser.add_argument('--java-home',required=True,type=Path)
     args=parser.parse_args()
     root=args.directory.resolve()
     if root.exists() and any(root.iterdir()):parser.error('Use a new empty cache directory, never an existing server')
     root.mkdir(parents=True,exist_ok=True)
-    builds=json.loads(fetch(f'https://fill.papermc.io/v3/projects/paper/versions/{args.version}/builds'))
-    if not isinstance(builds,list):raise RuntimeError('Unexpected official build metadata')
-    stable=[build for build in builds if build.get('channel')=='STABLE']
-    if not stable:raise RuntimeError('No official stable build for requested version; no fallback permitted')
-    selected=stable[0];download=selected['downloads']['server:default']
+    selected=select_build(args.version)
+    download=selected['downloads']['server:default']
     url=download['url'];sha=download['checksums']['sha256']
     if urlparse(url).scheme!='https' or urlparse(url).hostname!='fill-data.papermc.io':
         raise RuntimeError('Unexpected Paper download host')
@@ -52,6 +71,6 @@ def main():
         subprocess.run([str(args.java_home/'bin/java'),'-Dpaperclip.patchonly=true','-jar','server.jar'],
                        cwd=root,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=240)
     if not list((root/'libraries').rglob('*.jar')):raise RuntimeError('Paperclip did not prepare the runtime library cache')
-    print(f'Prepared official stable Paper {args.version}, build {selected.get("id")}; SHA-256 {sha}')
+    print(f'Prepared official {selected["channel"]} Paper {args.version}, build {selected.get("id")}; SHA-256 {sha}')
 
 if __name__=='__main__':main()
