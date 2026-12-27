@@ -44,7 +44,11 @@ class MachineRecipe private constructor(
                 return@forEachIndexed
             }
 
-            val similar = if (strict) ItemUtils.canStack(recipeItem, input[i]) else isSimilar(recipeItem, input[i])
+            val similar = if (strict) {
+                CraftingIngredients.matches(input[i], recipeItem, true)
+            } else {
+                isSimilar(recipeItem, input[i])
+            }
             Debug.log(DebugCase.MACHINE_RECIPE, "Checking item $i: $recipeItem, ${input[i]}, similar: $similar")
             if (!similar || (recipeItem != null && recipeItem.amount > input[i]!!.amount)) {
                 return false
