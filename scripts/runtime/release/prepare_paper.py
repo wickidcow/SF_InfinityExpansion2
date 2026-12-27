@@ -15,7 +15,7 @@ STABLE_VERSIONS=('1.21.11','26.2','26.3')
 BETA_VERSION='26.4.1'
 BETA_BUILD=90
 BETA_SHA256='4fe63c65668d856c61fb827bdeaaad4388b3ef42a5ee7be0b49bf7aebe0dc52d'
-USER_AGENT='InfinityExpansion2-CI/2.0.25 (https://github.com/wickidcow/SF_InfinityExpansion2)'
+USER_AGENT='InfinityExpansion2-CI/2.0.26 (https://github.com/wickidcow/SF_InfinityExpansion2)'
 
 
 def fetch(url):
