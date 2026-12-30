@@ -58,8 +58,10 @@ abstract class AbstractTickingActionMachine(
 
     override fun tick(b: Block, menu: BlockMenu) {
         if (tickCount % getCustomTickRate() != 0) return
-        if (getChargeLong(menu.location) < getEnergyConsumptionPerAction()) {
-            menu.setStatus { GuiItems.NO_POWER }
+        val stored = getChargeLong(menu.location)
+        val required = getEnergyConsumptionPerAction().toLong()
+        if (stored < required) {
+            menu.setStatus { GuiItems.noPower(required, stored, capacity.toLong()) }
         } else if (process(b, menu)) {
             removeCharge(menu.location, getEnergyConsumptionPerAction().toLong())
         }
