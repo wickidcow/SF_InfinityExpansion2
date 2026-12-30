@@ -40,8 +40,10 @@ abstract class AbstractEnergyCraftingMachine(
     override fun getEnergyComponentType() = EnergyNetComponentType.CONSUMER
 
     override fun craft(menu: BlockMenu, p: Player) {
-        if (getChargeLong(menu.location) < getEnergyConsumptionPerAction()) {
-            menu.setStatus { GuiItems.NO_POWER }
+        val stored = getChargeLong(menu.location)
+        val required = getEnergyConsumptionPerAction().toLong()
+        if (stored < required) {
+            menu.setStatus { GuiItems.noPower(required, stored, capacity.toLong()) }
         } else {
             super.craft(menu, p)
         }

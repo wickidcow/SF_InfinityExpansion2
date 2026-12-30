@@ -93,6 +93,9 @@ class MachineEnergyAccessTest {
         var machine = action(100, 99, true);
         machine.tick(block, menu);
         verify(machine).getChargeLong(location);
+        verify(machine).getEnergyConsumptionPerAction();
+        verify(menu).hasViewer();
+        verify(machine, never()).getCapacity();
         verify(machine, never()).process(block, menu);
         verify(machine, never()).removeCharge(any(Location.class), anyLong());
         assertNoDeprecatedEnergyCalls(machine);
@@ -147,6 +150,9 @@ class MachineEnergyAccessTest {
         var machine = crafting(100, 99);
         machine.craft(menu, player);
         verify(machine).getChargeLong(location);
+        verify(machine).getEnergyConsumptionPerAction();
+        verify(menu).hasViewer();
+        verify(machine, never()).getCapacity();
         verify(machine, never()).getInputSlots();
         verify(machine, never()).removeCharge(any(Location.class), anyLong());
         assertNoDeprecatedEnergyCalls(machine);
