@@ -28,10 +28,10 @@ permissions:
   contents: read
 
 env:
-  VERSION: "2.0.26"
-  OUTPUT_NAME: "SF_InfinityExpansion2.0.26.jar"
-  CORE_HEAD: 426ccf38b2d2c8f1240c73c67e7d87fd2eab2960
-  NETWORKS_HEAD: 4095d505a0b94b14e7efb797c57c72a1129cd521
+  VERSION: "2.0.27"
+  OUTPUT_NAME: "SF_InfinityExpansion2.0.27.jar"
+  CORE_HEAD: 478250a0be70dc914ea32bbe147e6c9c5fa8b044
+  NETWORKS_HEAD: 2ff3482b9b2766c594d1180378cf09a12ea4c2a6
 
 jobs:
   compatibility:
@@ -76,13 +76,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion=2.0.26 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee baseline-compile.log
+          ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion=2.0.27 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee baseline-compile.log
           python3 scripts/verify_owned_deprecations.py baseline-compile.log
       - name: Verify Paper 26.4.1 beta compilation and known ABI diagnostics
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.4.1.build.90-beta -PtargetJvm=25 -PbuildVersion=2.0.26 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee paper-26.4.1-compile.log
+          ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.4.1.build.90-beta -PtargetJvm=25 -PbuildVersion=2.0.27 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee paper-26.4.1-compile.log
           python3 scripts/verify_owned_deprecations.py paper-26.4.1-compile.log
       - name: Retain compiler deprecation evidence
         if: always()
@@ -94,11 +94,11 @@ jobs:
             paper-26.4.1-compile.log
           if-no-files-found: warn
       - name: Verify Paper 26.2 compilation
-        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.2.build.+ -PtargetJvm=25 -PbuildVersion=2.0.26 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
+        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.2.build.+ -PtargetJvm=25 -PbuildVersion=2.0.27 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
       - name: Verify Paper 26.3 stable compilation
-        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.3.build.+ -PtargetJvm=25 -PbuildVersion=2.0.26 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
+        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.3.build.+ -PtargetJvm=25 -PbuildVersion=2.0.27 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
       - name: Build universal Java 21 release JAR
-        run: ./gradlew clean build --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion=2.0.26 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
+        run: ./gradlew clean build --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion=2.0.27 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
       - name: Require completed new regression suites
         shell: bash
         run: |
@@ -106,7 +106,7 @@ jobs:
           python3 - <<'PYTEST'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for name, minimum in {'ModernTextTest': 21, 'GameplayEventCompatibilityTest': 10}.items():
+          for name, minimum in {'ModernTextTest': 21, 'GameplayEventCompatibilityTest': 10, 'StorageReadoutTest': 6}.items():
               reports = list(Path('build/test-results/test').glob('TEST-*.' + name + '.xml'))
               if len(reports) != 1:
                   raise SystemExit('Missing required regression suite: ' + name)
@@ -253,7 +253,7 @@ jobs:
           test -s "native-input/${OUTPUT_NAME}"
       - name: Prepare checksum-verified stable Paper or pinned 26.4.1 beta
         run: python3 scripts/runtime/release/prepare_paper.py --version "${{ matrix.paper }}" --directory .native/paper-cache --java-home "$JAVA_HOME"
-      - name: Native item tests and two live database restart phases
+      - name: Native item, Forge, Cargo and Networks upgrade and restart tests
         run: |
           python3 scripts/runtime/release/run.py \
             --runtime .native/server --paper-source .native/paper-cache \

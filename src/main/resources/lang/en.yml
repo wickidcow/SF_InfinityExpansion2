@@ -340,23 +340,23 @@ items:
   _UI_STORAGE_AMOUNT:
     conditions:
       force-load: true
-    name: "&bItem amount:"
+    name: "&b&lStorage contents"
   _UI_STORAGE_VOID_EXCESS_ON:
     conditions:
       force-load: true
-    name: "&aVoid Excess: &2ON"
+    name: "&c&lVoid Excess ON"
     lore:
-      - "&7Item input after storage"
-      - "&7is full will be voided"
+      - "&cExcess items are permanently deleted"
+      - "&cwhen the reserve is full."
       - ""
       - "&eClick &7to toggle"
   _UI_STORAGE_VOID_EXCESS_OFF:
     conditions:
       force-load: true
-    name: "&aVoid Excess: &cOFF"
+    name: "&a&lVoid Excess OFF"
     lore:
-      - "&7Item input after storage"
-      - "&7is full will &7&lnot &7be voided"
+      - "&7Excess items stay in the input"
+      - "&7or in your inventory."
       - ""
       - "&eClick &7to toggle"
   _UI_STORAGE_DEPOSIT:
@@ -1386,6 +1386,11 @@ lores:
   soulbound: "&bSoulbound"
   vein-miner: "&bVein Miner"
   storage:
+    capacity: "&7Reserve capacity &e{0} &7items"
+    total: "&bTotal &f&l{0}"
+    reserve: "&7Reserve &f{0} &7/ &f{1}"
+    output: "&7Ready in output &f{0}"
+    other-output: "&eDifferent item in output &f{0}"
     item: "&aStored item: &7{0}"
     amount: "&bAmount: &7{0}"
     void-excess: "&eVoid Excess: &7{0}"

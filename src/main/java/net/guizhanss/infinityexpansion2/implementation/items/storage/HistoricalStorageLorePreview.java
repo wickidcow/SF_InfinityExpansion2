@@ -41,12 +41,12 @@ final class HistoricalStorageLorePreview {
                 || !historicalId.startsWith("IE_STORAGE_UNIT_")) return null;
         try {
             var registration = SlimefunItem.getById(historicalId);
-            if (!(registration instanceof StorageUnit)) return null;
+            if (!(registration instanceof StorageUnit unit)) return null;
             ItemMeta originalMeta = historical.getItemMeta();
             ItemMeta templateMeta = englishTemplate.getItemMeta();
             if (originalMeta == null || templateMeta == null
                     || templateMeta.displayName() == null || originalMeta.displayName() == null
-                    || templateMeta.lore() != null && !templateMeta.lore().isEmpty()
+                    || !isCapacityTemplate(unit, templateMeta)
                     || hasRichDisplay(originalMeta.displayName())
                     || !bundledNameMatches(originalMeta.displayName(), "zh-CN", historicalId)
                     || !bundledNameMatches(templateMeta.displayName(), "en", historicalId)) return null;
@@ -55,6 +55,16 @@ final class HistoricalStorageLorePreview {
             if (!historicalId.equals(dataService.getItemData(originalMeta).orElse(null))
                     || !historicalId.equals(dataService.getItemData(templateMeta).orElse(null))) {
                 return null;
+            }
+            // Preserve the previous name-only preview for unfilled pre-capacity units.
+            // Never strip any lore from the original or normalize a filled shell.
+            if (!originalMeta.hasLore() && !originalMeta.getPersistentDataContainer().has(
+                    StorageUnit.Companion.getSTORAGE_KEY())) {
+                var oldReference = englishTemplate.clone();
+                templateMeta.lore(null);
+                if (!oldReference.setItemMeta(templateMeta)) return null;
+                return HistoricalPresentationPreview.candidate(
+                    historical, oldReference, historicalId, templateId);
             }
             StorageCache cache = PersistentDataAPI.get(originalMeta,
                 StorageUnit.Companion.getSTORAGE_KEY(), PersistentStorageCacheType.getTYPE());
@@ -91,6 +101,18 @@ final class HistoricalStorageLorePreview {
             // or unrelated addon versions must never authorize an item rewrite.
             return null;
         }
+    }
+
+    // Old filled units have a four-line suffix and no capacity prefix. Allow only
+    // the new registered, plain capacity line on the reference template. It is
+    // never copied over the four historical lines or used to infer a balance.
+    private static boolean isCapacityTemplate(StorageUnit unit, ItemMeta template) {
+        var lines = template.lore();
+        if (lines == null || lines.isEmpty()) return true;
+        return lines.size() == 1 && !hasRichDisplay(lines.getFirst())
+            && Objects.equals(lines, unit.getItem().getItemMeta().lore())
+            && PlainTextComponentSerializer.plainText().serialize(lines.getFirst())
+                .equals("Reserve capacity " + StorageReadout.number(unit.getCapacity()) + " items");
     }
 
     private static boolean hasRichDisplay(Component value) {
