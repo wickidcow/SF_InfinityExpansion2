@@ -32,8 +32,13 @@ def main() -> None:
     checks += require(storage, [
         "override fun isSynchronized() = true",
         "override fun getInputSlots(menu: DirtyChestMenu, item: ItemStack): IntArray",
-        "!item.isBlacklisted() &&",
-        "cache.isEmpty() || (cache.matches(item) && isSimilar(item, menu.getItemInSlot(outputSlots[0])))",
+        "if (cache.hasUnassignedItems() || cache.hasBlockedTransfer()) return intArrayOf()",
+        "val offered = StorageCargoInput.comparison(item) ?: return intArrayOf()",
+        "if (offered.isBlacklisted() || offered.isDisplayItem()) return intArrayOf()",
+        "if (!cache.isEmpty() && !cache.matches(offered)) return intArrayOf()",
+        "if (!output.isAir() && !output.isSimilar(offered) &&",
+        "!StorageItemPresentation.matchesRegistered(output, offered)) return intArrayOf()",
+        "return inputSlots",
     ], "IE2 StorageUnit empty-Cargo seeding")
 
     hopper_machine = read(root / "src/main/kotlin/net/guizhanss/infinityexpansion2/implementation/items/machines/abstracts/HopperMachine.kt")

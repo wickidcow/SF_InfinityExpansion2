@@ -137,6 +137,7 @@ public final class StorageTransportProbe extends JavaPlugin {
                 checkDisplay(0, false);
                 deposit(1);
                 checkDisplay(1, false);
+                rejectForeignOwner(1);
                 deposit(63);
                 checkDisplay(64, false);
                 deposit(1);
@@ -146,11 +147,7 @@ public final class StorageTransportProbe extends JavaPlugin {
                 checkDisplay(65, true);
                 toggleVoid();
                 checkDisplay(65, false);
-                var other = sample(3);
-                other.editMeta(m -> m.getPersistentDataContainer().set(OWNER, PersistentDataType.STRING, "other"));
-                var rejected = cargoInsert(other.clone());
-                require(other.equals(rejected), "reject a different PDC owner");
-                assertCount(65);
+                rejectForeignOwner(65);
                 for (int i = 0; i < 15; i++) deposit(64);
                 deposit(63);
                 checkDisplay(1088, false);
@@ -255,8 +252,24 @@ public final class StorageTransportProbe extends JavaPlugin {
         return (ItemStack) insert.invoke(null, cargo, new HashMap<>(), node.getBlock(), where.getBlock(),
             false, item, ItemStackWrapper.wrap(item));
     }
+    private void rejectForeignOwner(int expected) throws Exception {
+        var other = sample(3);
+        other.editMeta(m -> m.getPersistentDataContainer().set(OWNER, PersistentDataType.STRING, "other"));
+        require(other.equals(cargoInsert(other.clone())), "reject a different PDC owner");
+        require(checked(menu.getItemInSlot(10)) == 0, "no debit or queued replacement for other owner");
+        assertCount(expected);
+    }
     private void deposit(int n) throws Exception {
-        require(cargoInsert(sample(n)) == null, "Cargo refused " + n);
+        var offered = sample(n);
+        var rejected = cargoInsert(offered);
+        if (rejected != null) {
+            var wrapped = ItemStackWrapper.wrap(offered);
+            throw new AssertionError("Cargo refused " + n + " at reserve " + cache.getAmount()
+                + ", raw match=" + cache.matches(offered) + ", wrapped match=" + cache.matches(wrapped)
+                + ", input=" + checked(menu.getItemInSlot(10)) + ", output=" + checked(menu.getItemInSlot(16))
+                + ", routed slots=" + menu.getPreset()
+                    .getSlotsAccessedByItemTransport(menu, ItemTransportFlow.INSERT, wrapped).length);
+        }
         tick();
     }
     private ItemStack cargoTake(int n) throws Exception {

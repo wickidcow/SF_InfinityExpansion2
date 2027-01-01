@@ -33,7 +33,6 @@ import net.guizhanss.infinityexpansion2.core.menu.MenuLayout
 import net.guizhanss.infinityexpansion2.core.persistent.PersistentStorageCacheType
 import net.guizhanss.infinityexpansion2.utils.Debug
 import net.guizhanss.infinityexpansion2.utils.bukkitext.ie2Key
-import net.guizhanss.infinityexpansion2.utils.items.isSimilar
 import net.guizhanss.infinityexpansion2.utils.items.isDisplayItem
 import net.guizhanss.infinityexpansion2.utils.items.removeDisplayItem
 import net.guizhanss.infinityexpansion2.utils.items.toDisplayItem
@@ -123,17 +122,18 @@ class StorageUnit(
     }
 
     override fun getInputSlots(menu: DirtyChestMenu, item: ItemStack): IntArray {
-        val cache = _caches[(menu as BlockMenu).position]
-        return if (
-            cache != null &&
-            !cache.hasUnassignedItems() && !cache.hasBlockedTransfer() &&
-            !item.isBlacklisted() &&
-            (cache.isEmpty() || (cache.matches(item) && isSimilar(item, menu.getItemInSlot(outputSlots[0]))))
-        ) {
-            inputSlots
-        } else {
-            intArrayOf()
-        }
+        val cache = _caches[(menu as BlockMenu).position] ?: return intArrayOf()
+        if (cache.hasUnassignedItems() || cache.hasBlockedTransfer()) return intArrayOf()
+        val offered = StorageCargoInput.comparison(item) ?: return intArrayOf()
+        if (offered.isBlacklisted() || offered.isDisplayItem()) return intArrayOf()
+        if (!cache.isEmpty() && !cache.matches(offered)) return intArrayOf()
+
+        // The first stack can be entirely in output. Check its real identity
+        // even when there is no reserve. No slot or cache is mutated by routing.
+        val output = menu.getItemInSlot(outputSlots[0])
+        if (!output.isAir() && !output.isSimilar(offered) &&
+            !StorageItemPresentation.matchesRegistered(output, offered)) return intArrayOf()
+        return inputSlots
     }
 
     private fun tick(b: Block) {
