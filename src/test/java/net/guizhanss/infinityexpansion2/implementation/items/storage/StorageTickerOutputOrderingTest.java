@@ -12,7 +12,7 @@ class StorageTickerOutputOrderingTest {
         String file = Files.readString(Path.of(
             "src/main/kotlin/net/guizhanss/infinityexpansion2/implementation/items/storage/StorageUnit.kt"));
         int start = file.indexOf("// output item");
-        int end = file.indexOf("// TODO: try to update signs", start);
+        int end = file.indexOf("StorageSigns.refresh(", start);
         assertTrue(start >= 0 && end > start, "Ticker output boundary not found");
         String output = file.substring(start, end);
         assertTrue(output.contains("StorageOutputReceipt.transfer("),
