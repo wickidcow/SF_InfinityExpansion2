@@ -52,6 +52,12 @@ def main() -> None:
     with (work / 'patch.log').open('w') as log:
         subprocess.run([java, '-Dpaperclip.patchonly=true', '-jar', str(server)], cwd=work,
                        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+    # Match the native Paper checks' local runtime dependencies when running in CI.
+    if os.environ.get('IE2_KOTLIN_LIBS'):
+        for name in ('kotlin-stdlib', 'kotlin-reflect'):
+            target = work / 'libraries/org/jetbrains/kotlin' / name / '2.3.21' / (name + '-2.3.21.jar')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(Path(os.environ['IE2_KOTLIN_LIBS']) / target.name, target)
     plugins = work / 'plugins'
     (plugins / 'bStats').mkdir(parents=True)
     (plugins / 'bStats/config.yml').write_text('enabled: false\n')
@@ -72,7 +78,7 @@ def main() -> None:
         port = listener.getsockname()[1]
     (work / 'eula.txt').write_text('eula=true\n')
     (work / 'server.properties').write_text(
-        f'online-mode=false\nserver-ip=127.0.0.1\nserver-port={port}\nlevel-name=fixture\n'
+        f'online-mode=false\nenforce-secure-profile=false\nserver-ip=127.0.0.1\nserver-port={port}\nlevel-name=fixture\n'
         'level-type=minecraft:flat\ngenerate-structures=false\nview-distance=2\nsimulation-distance=2\n')
     manifest = {**revisions, 'core_sha256': digest(core), 'networks_sha256': digest(networks),
                 'ie2_sha256': digest(ie2), 'server_sha256': digest(server), 'result': 'PENDING',

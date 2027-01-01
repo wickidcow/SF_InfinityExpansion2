@@ -24,6 +24,11 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Sign;
+import org.bukkit.block.data.type.WallSign;
+import org.bukkit.block.sign.Side;
+import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
@@ -126,7 +131,21 @@ public final class StorageTransportProbe extends JavaPlugin {
                 assertCount(65);
                 topology.verifyView(topology.rebuild(root), sample(1), 65);
             }
+            case "previous" -> {
+                assertCount(65);
+                topology.verifyView(root, sample(1), 65);
+                // The north face crosses the chunk boundary. Only the fixture loads it.
+                var sign = signBlock();
+                var data = (WallSign) Material.OAK_WALL_SIGN.createBlockData();
+                data.setFacing(BlockFace.NORTH);
+                sign.setBlockData(data, false);
+                var state = (Sign) sign.getState();
+                state.getSide(Side.BACK).line(0, Component.text("Keep this"));
+                require(state.update(false, false), "seed a blank-front sign on 2.0.27");
+            }
             case "upgrade" -> {
+                signBlock();
+                tick();
                 checkCapacityLore();
                 assertCount(65);
                 topology.verifyView(root, sample(1), 65);
@@ -165,6 +184,8 @@ public final class StorageTransportProbe extends JavaPlugin {
                 topology.verifyView(topology.rebuild(root), sample(1), 1088);
             }
             case "verify" -> {
+                signBlock();
+                checkSign(1088);
                 checkDisplay(1088, true);
                 topology.verifyView(root, sample(1), 1088);
                 toggleVoid();
@@ -177,6 +198,11 @@ public final class StorageTransportProbe extends JavaPlugin {
                 }
                 checkDisplay(0, false);
                 require(checked(menu.getItemInSlot(10)) == 0 && delivered == 1088, "complete drain");
+                var label = (Sign) signBlock().getState();
+                label.getSide(Side.FRONT).line(0, Component.text("Player label"));
+                require(label.update(false, false), "write custom label");
+                tick();
+                require(signLine(0).equals("Player label"), "manual label survives automatic refresh");
                 require(cargoTake(1) == null, "no phantom item after restart and drain");
                 require(NetworkTransferUtils.getHeldWithdrawalSourceCount() == 0, "unexpected quarantine");
             }
@@ -222,6 +248,7 @@ public final class StorageTransportProbe extends JavaPlugin {
 
     private void checkDisplay(int expected, boolean voiding) throws Throwable {
         assertCount(expected);
+        checkSign(expected);
         var access = MethodHandles.privateLookupIn(StorageUnit.Companion.getClass(), MethodHandles.lookup());
         var update = access.findVirtual(StorageUnit.Companion.getClass(), "updateDisplay",
             MethodType.methodType(void.class, BlockMenu.class, StorageCache.class, boolean.class));
@@ -238,6 +265,24 @@ public final class StorageTransportProbe extends JavaPlugin {
             && Integer.toString(remaining).equals(saved) && saved.equals(data.getData("stored_amount")),
             "view must never change saved stock or overflow policy");
         assertCount(expected);
+    }
+
+    private Block signBlock() {
+        var block = where.getBlock().getRelative(BlockFace.NORTH);
+        block.getChunk().load();
+        return block;
+    }
+    private String signLine(int index) {
+        var state = (Sign) signBlock().getState();
+        return PlainTextComponentSerializer.plainText().serialize(state.getSide(Side.FRONT).line(index));
+    }
+    private void checkSign(int total) {
+        var state = (Sign) signBlock().getState();
+        require(PlainTextComponentSerializer.plainText().serialize(state.getSide(Side.BACK).line(0)).equals("Keep this"),
+            "back text survived");
+        require(signLine(0).equals(total == 0 ? "Empty" : "Diamond") && signLine(3).equals(format(total)),
+            "sign expected " + total + " got " + signLine(0) + "/" + signLine(3));
+        getLogger().info("PASS no-viewer sign " + signLine(0) + " x " + signLine(3));
     }
 
     private void tick() {

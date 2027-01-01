@@ -22,6 +22,18 @@ class StorageCache(
     @Volatile private var withdrawalActive = false
     @Volatile private var inputActive = false
     @Volatile private var transferUnverified = false
+    // Transient cadence only. Stagger loaded units without a task or a world reference per sign.
+    private var signCountdown = -1
+
+    internal fun signRefreshDue(block: org.bukkit.block.Block, interval: Int): Boolean {
+        if (signCountdown < 0 || signCountdown >= interval) {
+            signCountdown = Math.floorMod(31 * block.x + 17 * block.y + block.z, interval)
+        }
+        if (signCountdown-- > 0) return false
+        signCountdown = interval - 1
+        return true
+    }
+
     private var allowedInputAmount = 0
     private var allowedInputIdentity: ItemStack? = null
     private var inputCreditConsumed = false
