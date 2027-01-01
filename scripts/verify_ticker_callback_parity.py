@@ -33,6 +33,22 @@ def verify_sources():
     for path, expected in BASELINE.items():
         text = (ROOT / path).read_text(encoding='utf-8')
         if path == 'storage/StorageUnit.kt':
+            # Remove only the reviewed 2.0.28 sign hooks. Preserve both historical hashes.
+            text = once(text, '''        val config = InfinityExpansion2.configService
+        if (config.storageEnableSigns.value && cache.signRefreshDue(b, config.storageSignUpdateInterval.value)) {
+            StorageSigns.refresh(b, cache, menu.physicalOutput(), InfinityExpansion2.instance.logger)
+        }''', '        // TODO: try to update signs and holo through tasks')
+            text = once(text, '''            // The main break suppresses vanilla drops. Let each attached sign have its own
+            // protected player break before we retire the cache. A veto rolls storage back.
+            StorageSigns.detach(e.block, e.player)
+            check(originalSourcesMatch()) { "IE2 storage changed during sign removal" }
+            drops.verify()
+''', '')
+            text = once(text, '''            if (restored && failure is StorageSigns.SignHeld) {
+                e.player.sendMessage("[InfinityExpansion2] Remove the attached sign before mining this storage unit.")
+                return
+            }
+''', '')
             # Independently pin the complete 2.0.25 production ticker (86d4ef84).
             ticker = text[text.index("    private fun tick(b: Block) {"):text.index("    override fun onPlace(")]
             if hashlib.sha256(ticker.encode()).hexdigest() != "6347f49bd00582651726a32cd119deccec511dd8d4b608989c9d22ce8596dae2":

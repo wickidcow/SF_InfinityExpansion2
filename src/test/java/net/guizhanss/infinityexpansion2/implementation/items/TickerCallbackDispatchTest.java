@@ -21,6 +21,7 @@ import me.mrCookieSlime.Slimefun.Objects.handlers.BlockTicker;
 import me.mrCookieSlime.Slimefun.api.BlockStorage;
 import me.mrCookieSlime.Slimefun.api.inventory.BlockMenu;
 import net.guizhanss.infinityexpansion2.InfinityExpansion2;
+import net.guizhanss.infinityexpansion2.core.services.ConfigService;
 import net.guizhanss.infinityexpansion2.core.services.DebugService;
 import net.guizhanss.infinityexpansion2.core.services.LocalizationService;
 import net.guizhanss.infinityexpansion2.implementation.items.machines.PoweredBedrock;
@@ -67,6 +68,9 @@ class TickerCallbackDispatchTest {
         when(plugin.namespace()).thenReturn("infinityexpansion2");
         when(plugin.getLogger()).thenReturn(Logger.getLogger("IE2TickerFixture"));
         replaceService("instance", plugin);
+        var config = mock(ConfigService.class, RETURNS_DEEP_STUBS);
+        when(config.getStorageEnableSigns().getValue()).thenReturn(false);
+        replaceService("configService", config);
         var localization = mock(LocalizationService.class, invocation -> {
             if (invocation.getMethod().getName().equals("getGuiItem")) return new ItemStack(Material.PAPER);
             if (invocation.getMethod().getReturnType() == String.class) return "fixture";

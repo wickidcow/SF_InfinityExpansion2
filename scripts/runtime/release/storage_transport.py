@@ -1,4 +1,4 @@
-"""Cross-plugin conservation on a fresh Paper world, including an actual 2.0.26 upgrade."""
+"""Cross-plugin conservation on a fresh Paper world, including a 2.0.26 to 2.0.27 to candidate upgrade."""
 from pathlib import Path
 import hashlib
 import os
@@ -36,11 +36,14 @@ def verify(args, runtime, run_process):
     shutil.copy2(args.core, plugins / "Slimefun.jar")
     networks = plugins / "Networks.jar"
     old = work / "old-ie2.jar"
+    prior = work / "prior-ie2.jar"
     topology = work / "PairedIE2Topology.java"
     fetch(networks, "https://github.com/wickidcow/SF_NetworksExp/releases/download/v1.0.78/SF_Networks1.0.78.jar",
           "6b28f048d1db2f2c93939052c3c5eef2e4c786fbaf585df906d61bd0aa60cfd4")
     fetch(old, "https://github.com/wickidcow/SF_InfinityExpansion2/releases/download/v2.0.26/SF_InfinityExpansion2.0.26.jar",
           "9a2928670a0b23d8e22ed5014a20598eea5f6794a22d18fd7e26a3c3cdfee072")
+    fetch(prior, "https://github.com/wickidcow/SF_InfinityExpansion2/releases/download/v2.0.27/SF_InfinityExpansion2.0.27.jar",
+          "6d4db6a4c5433630fbfebb658cf8cf578e27c5245a5c5325312c33a344036c48")
     fetch(topology, f"https://raw.githubusercontent.com/wickidcow/SF_NetworksExp/{NETWORKS_REV}/tests/runtime/PairedIE2Topology.java",
           "7bc088959a5a27d85e87f7dfd2ed632c7f5196ebd4a768aa427e8be478f86cb0")
     source = Path(__file__).with_name("StorageTransportProbe.java").resolve()
@@ -58,8 +61,14 @@ def verify(args, runtime, run_process):
     evidence = {"prior": digest(old), "candidate": digest(args.ie2), "core": digest(args.core),
                 "networks": digest(networks), "probe": digest(source), "topology": digest(topology)}
     active = plugins / "InfinityExpansion2.jar"
-    for phase in ("seed", "upgrade", "verify"):
-        expected = old if phase == "seed" else args.ie2
+    evidence["previous_release_sha256"] = digest(prior)
+    for phase, expected in (("seed", old), ("previous", prior), ("upgrade", args.ie2), ("verify", args.ie2)):
+        if phase == "upgrade":
+            config = plugins / "InfinityExpansion2/config.yml"
+            original = config.read_text()
+            assert "enable-signs: false" in original and "sign-update-interval: 20" in original
+            config.write_text(original.replace("enable-signs: false", "enable-signs: true")
+                              .replace("sign-update-interval: 20", "sign-update-interval: 1"))
         shutil.copy2(expected, active)
         receipt = plugins / f"transport-{phase}.txt"
         if receipt.exists() or digest(active) != digest(expected):

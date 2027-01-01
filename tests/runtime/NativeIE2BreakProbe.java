@@ -18,6 +18,8 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.type.WallSign;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -52,6 +54,8 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
     private int cancelSpawn;
     private boolean injectReentry;
     private boolean reentryVerified;
+    private boolean denySign;
+    private boolean signVetoObserved;
     private boolean actualPlacement;
     private boolean finished;
     private ItemStack placementShell;
@@ -133,6 +137,14 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
         }.runTaskTimer(this, 1L, 5L);
     }
 
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void protectSign(BlockBreakEvent event) {
+        if (denySign && event.getBlock().getType() == Material.OAK_SIGN) {
+            signVetoObserved = true;
+            event.setCancelled(true);
+        }
+    }
+
     @EventHandler public void onJoin(PlayerJoinEvent event) {
         Player joining = event.getPlayer();
         if (!"IE2BreakProbe".equals(joining.getName()) || joining.getAddress() == null
@@ -187,6 +199,7 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
                 verifyPlaced();
                 finish("PASS: seed native-break-cases=5 injected-linkage-handler-cases=1 exact-ledgers=true"
                     + " native-spawn-cancellation=true partial-rollback=true same-cache-reentry=true"
+                    + " signs-on-top-and-wall=true unrelated-sign-safe=true veto-and-retry=true"
                     + " actual-client-placement=true linkage-after-source-clear=true healthy-linkage-retry=true");
             } catch (Throwable failure) { fail(failure); }
         }, 10L);
@@ -242,6 +255,31 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
         activeMenu.replaceExistingItem(inputSlot, physicalInput.clone());
         activeMenu.replaceExistingItem(outputSlot, physicalOutput.clone());
         drops.clear(); cancelSpawn = cancelSecond ? 2 : 0; injectReentry = reentry;
+        var center = active.getBlock();
+        var top = center.getRelative(BlockFace.UP);
+        var east = center.getRelative(BlockFace.EAST);
+        var south = center.getRelative(BlockFace.SOUTH);
+        if (index != 5) top.setType(Material.OAK_SIGN, false);
+        if (index == 0) {
+            var wall = (WallSign) Material.SPRUCE_WALL_SIGN.createBlockData();
+            wall.setFacing(BlockFace.EAST);
+            east.setBlockData(wall, false);
+            south.getRelative(BlockFace.WEST).setType(Material.STONE);
+            south.setBlockData(wall, false); // adjacent, but attached to a different block
+        }
+        if (index == 2) {
+            denySign = true;
+            try {
+                require(!player.breakBlock(center) && signVetoObserved, "Sign veto must stop the storage break");
+                require(top.getType() == Material.OAK_SIGN && center.getType() == unit.getItem().getType(),
+                    "Both protected blocks must survive");
+                require(drops.stream().noneMatch(Item::isValid) && cache(active) == original && amount(original) == stored,
+                    "No leaked drops or cache debit on sign veto");
+                require(physicalInput.equals(activeMenu.getItemInSlot(inputSlot))
+                    && physicalOutput.equals(activeMenu.getItemInSlot(outputSlot)), "Physical stock must survive veto");
+            } finally { denySign = false; }
+            drops.clear();
+        }
         boolean broken;
         if (linkageAfterClear) {
             // This sixth case invokes the actual protected handler with a narrow
@@ -269,6 +307,7 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
             broken = player.breakBlock(active.getBlock());
         }
         if (cancelSecond) {
+            require(top.getType() == Material.OAK_SIGN, "A cancelled storage spawn must leave the sign in place");
             require(!broken && active.getBlock().getType() == unit.getItem().getType(), "Cancelled spawn must cancel block break");
             require(drops.size() == 2 && drops.stream().noneMatch(Item::isValid), "Partial spawn rollback must remove exact prior entities");
             require(cache(active) == original && amount(original) == stored, "Cancelled break must retain original cache");
@@ -280,10 +319,12 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
         }
         require(broken && active.getBlock().getType().isAir(), "Healthy break must complete");
         long storedLedger = 0, physicalLedger = 0, inputLedger = 0, foreignLedger = 0;
-        int shells = 0;
+        int shells = 0, oakSigns = 0, spruceSigns = 0;
         for (Item entity : drops) {
             require(entity.isValid(), "Healthy drop receipt must survive");
             ItemStack actual = entity.getItemStack();
+            if (actual.getType() == Material.OAK_SIGN) { oakSigns += actual.getAmount(); continue; }
+            if (actual.getType() == Material.SPRUCE_SIGN) { spruceSigns += actual.getAmount(); continue; }
             Object packed = decode(actual);
             if (packed != null) {
                 shells++;
@@ -296,6 +337,13 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
             else if (token("foreign", 1).isSimilar(actual)) foreignLedger += actual.getAmount();
             else if (token("stored", 1).isSimilar(actual)) physicalLedger += actual.getAmount();
             else throw new AssertionError("Unexpected drop identity: " + actual);
+        }
+        require(oakSigns == (index == 5 ? 0 : 1) && spruceSigns == (index == 0 ? 1 : 0),
+            "Expected one of each attached sign, got oak=" + oakSigns + " spruce=" + spruceSigns);
+        require(top.getType().isAir(), "No standing sign left after mining");
+        if (index == 0) {
+            require(east.getType().isAir() && south.getType() == Material.SPRUCE_WALL_SIGN,
+                "Only the attached wall sign may be mined");
         }
         require(shells == 1 && inputLedger == 3, "Exactly one shell and every physical input must survive");
         require(storedLedger + physicalLedger == (long) stored + (foreign ? 0 : output), "Stored-owner quantity must be conserved");

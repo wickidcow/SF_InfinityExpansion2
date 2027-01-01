@@ -28,8 +28,8 @@ permissions:
   contents: read
 
 env:
-  VERSION: "2.0.27"
-  OUTPUT_NAME: "SF_InfinityExpansion2.0.27.jar"
+  VERSION: "2.0.28"
+  OUTPUT_NAME: "SF_InfinityExpansion2.0.28.jar"
   CORE_HEAD: 478250a0be70dc914ea32bbe147e6c9c5fa8b044
   NETWORKS_HEAD: 2ff3482b9b2766c594d1180378cf09a12ea4c2a6
 
@@ -76,13 +76,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion=2.0.27 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee baseline-compile.log
+          ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion=2.0.28 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee baseline-compile.log
           python3 scripts/verify_owned_deprecations.py baseline-compile.log
       - name: Verify Paper 26.4.1 beta compilation and known ABI diagnostics
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.4.1.build.90-beta -PtargetJvm=25 -PbuildVersion=2.0.27 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee paper-26.4.1-compile.log
+          ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.4.1.build.90-beta -PtargetJvm=25 -PbuildVersion=2.0.28 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT 2>&1 | tee paper-26.4.1-compile.log
           python3 scripts/verify_owned_deprecations.py paper-26.4.1-compile.log
       - name: Retain compiler deprecation evidence
         if: always()
@@ -94,11 +94,11 @@ jobs:
             paper-26.4.1-compile.log
           if-no-files-found: warn
       - name: Verify Paper 26.2 compilation
-        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.2.build.+ -PtargetJvm=25 -PbuildVersion=2.0.27 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
+        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.2.build.+ -PtargetJvm=25 -PbuildVersion=2.0.28 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
       - name: Verify Paper 26.3 stable compilation
-        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.3.build.+ -PtargetJvm=25 -PbuildVersion=2.0.27 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
+        run: ./gradlew clean compileJava compileKotlin --stacktrace --console=plain -PpaperApiVersion=26.3.build.+ -PtargetJvm=25 -PbuildVersion=2.0.28 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
       - name: Build universal Java 21 release JAR
-        run: ./gradlew clean build --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion=2.0.27 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
+        run: ./gradlew clean build --stacktrace --console=plain -PpaperApiVersion=1.21.11-R0.1-SNAPSHOT -PtargetJvm=21 -PbuildVersion=2.0.28 -PslimefunApiCoordinate=com.github.slimefun:Slimefun:ALBION-SNAPSHOT
       - name: Require completed new regression suites
         shell: bash
         run: |
@@ -106,7 +106,7 @@ jobs:
           python3 - <<'PYTEST'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for name, minimum in {'ModernTextTest': 21, 'GameplayEventCompatibilityTest': 10, 'StorageReadoutTest': 6}.items():
+          for name, minimum in {'ModernTextTest': 21, 'GameplayEventCompatibilityTest': 10, 'StorageReadoutTest': 6, 'StorageSignsTest': 8}.items():
               reports = list(Path('build/test-results/test').glob('TEST-*.' + name + '.xml'))
               if len(reports) != 1:
                   raise SystemExit('Missing required regression suite: ' + name)
@@ -261,6 +261,26 @@ jobs:
             --java-home "$JAVA_HOME" \
             --kotlin-stdlib native-deps/kotlin-stdlib-2.3.21.jar \
             --kotlin-reflect native-deps/kotlin-reflect-2.3.21.jar --timeout 300
+      - name: Prepare the connected sign-break test client
+        if: matrix.paper == '1.21.11'
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Mine attached signs, cancel a break and place the filled shell on pinned Purpur
+        if: matrix.paper == '1.21.11'
+        env:
+          IE2_HEAD: ${{ github.sha }}
+          IE2_KOTLIN_LIBS: native-deps
+        run: |
+          set -euo pipefail
+          mkdir -p .native/break-client
+          npm install --prefix .native/break-client --ignore-scripts --no-audit --no-fund mineflayer@4.39.1
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+            https://api.purpurmc.org/v2/purpur/1.21.11/2568/download -o .native/purpur.jar
+          echo "6b28f048d1db2f2c93939052c3c5eef2e4c786fbaf585df906d61bd0aa60cfd4  .native/server/transport/plugins/Networks.jar" | sha256sum -c -
+          python3 scripts/native_ie2_break_probe.py native-deps/Slimefun-native-core.jar \
+            .native/server/transport/plugins/Networks.jar "native-input/${OUTPUT_NAME}" \
+            .native/purpur.jar .native/break .native/break-client
       - name: Retain native runtime evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -270,6 +290,10 @@ jobs:
           path: |
             .native/paper-cache/official-build.json
             .native/paper-cache/bootstrap.log
+            .native/break/inputs.json
+            .native/break/*-result.txt
+            .native/break/*.log
+            .native/break-client/package-lock.json
             .native/server/*.log
             .native/server/*.json
             .native/server/*results.txt

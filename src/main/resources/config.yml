@@ -197,8 +197,9 @@ mob-simulation:
 
 # Storage options
 storage:
-  # Whether the signs attached to the storage units will show the item and amount inside the storage?
-  # Enabling this will increase the server's load, enabling extra tickers on main thread.
+  # Set true to show the item and total (reserve plus matching output) on attached signs.
+  # Leave the front blank or write [IE2] alone on line 1. Waxed signs and other labels are skipped.
+  # Mining returns attached signs through normal player breaks even when displays are off.
   enable-signs: false
 
   # The interval of updating the signs in Slimefun ticks.

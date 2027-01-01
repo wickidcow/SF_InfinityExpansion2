@@ -230,7 +230,10 @@ class StorageUnit(
             }
         }
 
-        // TODO: try to update signs and holo through tasks
+        val config = InfinityExpansion2.configService
+        if (config.storageEnableSigns.value && cache.signRefreshDue(b, config.storageSignUpdateInterval.value)) {
+            StorageSigns.refresh(b, cache, menu.physicalOutput(), InfinityExpansion2.instance.logger)
+        }
     }
 
     override fun onPlace(e: BlockPlaceEvent, b: Block) {
@@ -362,6 +365,11 @@ class StorageUnit(
             check(originalSourcesMatch()) { "IE2 source changed during break drops" }
             drops.verify()
 
+            // The main break suppresses vanilla drops. Let each attached sign have its own
+            // protected player break before we retire the cache. A veto rolls storage back.
+            StorageSigns.detach(e.block, e.player)
+            check(originalSourcesMatch()) { "IE2 storage changed during sign removal" }
+            drops.verify()
             // Retain every original physical source until all exact world
             // receipts pass. No input/output is dropped through an unchecked
             // helper that clears its slot after a cancelled spawn.
@@ -405,6 +413,10 @@ class StorageUnit(
                 }
             }
             if (!restored) cache.blockUnverifiedTransfer()
+            if (restored && failure is StorageSigns.SignHeld) {
+                e.player.sendMessage("[InfinityExpansion2] Remove the attached sign before mining this storage unit.")
+                return
+            }
             InfinityExpansion2.instance.logger.log(java.util.logging.Level.SEVERE,
                 if (restored) "IE2 storage break rolled back at $loc; original contents retained."
                 else "IE2 storage break is unverified at $loc; operator reconciliation required.", failure)
