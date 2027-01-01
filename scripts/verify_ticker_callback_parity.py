@@ -17,8 +17,9 @@ ANNOTATION = '            @Deprecated("Compatibility bridge; use the block-data 
 BASELINE = {
     'machines/PoweredBedrock.kt': '291143e75447d7ffc22f92fbbe7796a5005cf676',
     'sfextension/NetherStarReactor.kt': '782186939da6ce0f2df80cf94064b02a3c07149e',
-    # Normalized source after the placement and cache restoration changes.
-    'storage/StorageUnit.kt': '570bd4984d5be7ad367feba4271d1338203062e6',
+    # Normalized source after the 2.0.27 read-only menu and HUD changes.
+    # The separate production ticker hash below remains identical to 2.0.25.
+    'storage/StorageUnit.kt': 'aa0ebe9234195db630936d639275423b1fb060a2',
 }
 
 

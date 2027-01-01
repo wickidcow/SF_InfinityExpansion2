@@ -631,16 +631,33 @@ class StorageUnit(
             "storage_void_excess_off"
         ).toDisplayItem()
 
-        private fun amountItem(amount: Int, limit: Int) = InfinityExpansion2.localization.getGuiItem(
-            Material.BARREL.asMaterialType(),
-            "storage_amount",
-            "&7$amount / $limit"
-        ).toDisplayItem()
+        private fun BlockMenu.physicalOutput(): ItemStack? =
+            getItemInSlot(LAYOUT.outputSlots[0])?.takeUnless { it.isAir() || it.isDisplayItem() }
+
+        private fun voidStatus(enabled: Boolean) = InfinityExpansion2.localization.getItemName(
+            if (enabled) "_UI_STORAGE_VOID_EXCESS_ON" else "_UI_STORAGE_VOID_EXCESS_OFF"
+        )
+
+        private fun amountItem(view: StorageReadout): ItemStack {
+            val lang = InfinityExpansion2.localization
+            val ready = if (view.separateOutput() > 0) {
+                lang.getLore("storage.other-output", view.separateOutput().toString())
+            } else {
+                lang.getLore("storage.output", view.output().toString())
+            }
+            return lang.getGuiItem(
+                Material.BARREL.asMaterialType(), "storage_amount",
+                lang.getLore("storage.total", StorageReadout.number(view.total())),
+                lang.getLore("storage.reserve", StorageReadout.number(view.reserve().toLong()),
+                    StorageReadout.number(view.capacity().toLong())),
+                ready, voidStatus(view.voidExcess())
+            ).toDisplayItem()
+        }
 
         private fun capacityItem(capacity: Int) = InfinityExpansion2.localization.getGuiItem(
             Material.BARREL.asMaterialType(),
             "storage_capacity",
-            "&7$capacity"
+            "&7${StorageReadout.number(capacity.toLong())}"
         ).toDisplayItem()
 
         // per player interaction cd
@@ -803,8 +820,9 @@ class StorageUnit(
                 replaceExistingItem(ITEM_SLOT, item)
             }
 
-            // amount slot
-            replaceExistingItem(AMOUNT_SLOT, amountItem(cache.amount, cache.limit))
+            // Keep the private identity slot above independent of the output-only view.
+            val view = StorageReadout.read(cache, physicalOutput()) ?: return
+            replaceExistingItem(AMOUNT_SLOT, amountItem(view))
 
             // void slot
             replaceExistingItem(ACTION_VOID_SLOT, if (cache.voidExcess) VOID_ON_ITEM else VOID_OFF_ITEM)
@@ -825,13 +843,18 @@ class StorageUnit(
             val cache = storage.caches[menu.position] ?: return "Invalid Storage Unit"
 
             if (cache.hasBlockedTransfer() || cache.hasUnassignedItems()) return "Storage held for inspection"
-            if (cache.isEmpty()) return "Empty"
-
-            val response = mutableListOf<String>()
-            response.add(InfinityExpansion2.integrationService.getTranslatedItemName(request.player, cache.itemStack!!))
-            response.add("${cache.amount} / ${cache.limit}")
-
-            return response.joinToString("&7 | ")
+            val output = menu.physicalOutput()
+            val view = StorageReadout.read(cache, output) ?: return "Storage held for inspection"
+            val identity = if (view.reserve() > 0) cache.itemStack else output
+            val status = voidStatus(view.voidExcess())
+            if (identity == null) return "Empty &7| $status"
+            val name = InfinityExpansion2.integrationService.getTranslatedItemName(request.player, identity)
+            val total = InfinityExpansion2.localization.getLore("storage.total", StorageReadout.number(view.total()))
+            val reserve = InfinityExpansion2.localization.getLore("storage.reserve",
+                StorageReadout.number(view.reserve().toLong()), StorageReadout.number(view.capacity().toLong()))
+            val other = if (view.separateOutput() == 0) "" else
+                " &7| " + InfinityExpansion2.localization.getLore("storage.other-output", view.separateOutput().toString())
+            return "$name &7| $total &7| $reserve$other &7| $status"
         }
     }
 }

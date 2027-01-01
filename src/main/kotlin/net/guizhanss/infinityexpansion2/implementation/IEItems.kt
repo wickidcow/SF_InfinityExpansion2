@@ -60,7 +60,9 @@ import net.guizhanss.infinityexpansion2.implementation.items.sfextension.GeoMine
 import net.guizhanss.infinityexpansion2.implementation.items.sfextension.NetherStarReactor
 import net.guizhanss.infinityexpansion2.implementation.items.sfextension.Smeltery
 import net.guizhanss.infinityexpansion2.implementation.items.storage.StorageForge
+import net.guizhanss.infinityexpansion2.implementation.items.storage.StorageReadout
 import net.guizhanss.infinityexpansion2.implementation.items.storage.StorageUnit
+import net.guizhanss.infinityexpansion2.utils.items.builder.SlimefunItemBuilder
 import net.guizhanss.infinityexpansion2.implementation.items.tools.InfinityMatrix
 import net.guizhanss.infinityexpansion2.implementation.items.tools.Oscillator
 import net.guizhanss.infinityexpansion2.implementation.items.tools.Strainer
@@ -2359,7 +2361,15 @@ object IEItems : ItemRegistry(InfinityExpansion2.instance, InfinityExpansion2.lo
         }
     }
 
-    val STORAGE_UNIT_1 by buildSlimefunItem<StorageUnit>(1024) {
+    // One source for the registered tier limit and the lore on newly created units.
+    // Existing inventory stacks and their serialized contents are never refreshed here.
+    private fun storageUnit(capacity: Int, configure: SlimefunItemBuilder.() -> Unit) =
+        buildSlimefunItem<StorageUnit>(capacity) {
+            +InfinityExpansion2.localization.getLore("storage.capacity", StorageReadout.number(capacity.toLong()))
+            configure()
+        }
+
+    val STORAGE_UNIT_1 by storageUnit(1024) {
         material = Material.OAK_LOG.asMaterialType()
         itemGroup = IEItemGroups.STORAGE
         recipeType = IERecipeTypes.STORAGE_FORGE
@@ -2375,7 +2385,7 @@ object IEItems : ItemRegistry(InfinityExpansion2.instance, InfinityExpansion2.lo
 
 
     // Legacy-capacity bridge tiers. IE1 storage mapped to tiers 2-6 so no stored capacity is lost.
-    val STORAGE_UNIT_2 by buildSlimefunItem<StorageUnit>(6_400) {
+    val STORAGE_UNIT_2 by storageUnit(6_400) {
         material = Material.SPRUCE_LOG.asMaterialType()
         itemGroup = IEItemGroups.STORAGE
         recipeType = IERecipeTypes.STORAGE_FORGE
@@ -2389,7 +2399,7 @@ object IEItems : ItemRegistry(InfinityExpansion2.instance, InfinityExpansion2.lo
         }
     }
 
-    val STORAGE_UNIT_3 by buildSlimefunItem<StorageUnit>(25_600) {
+    val STORAGE_UNIT_3 by storageUnit(25_600) {
         material = Material.IRON_BLOCK.asMaterialType()
         itemGroup = IEItemGroups.STORAGE
         recipeType = IERecipeTypes.STORAGE_FORGE
@@ -2403,7 +2413,7 @@ object IEItems : ItemRegistry(InfinityExpansion2.instance, InfinityExpansion2.lo
         }
     }
 
-    val STORAGE_UNIT_4 by buildSlimefunItem<StorageUnit>(102_400) {
+    val STORAGE_UNIT_4 by storageUnit(102_400) {
         material = Material.DIAMOND_BLOCK.asMaterialType()
         itemGroup = IEItemGroups.STORAGE
         recipeType = IERecipeTypes.STORAGE_FORGE
@@ -2417,7 +2427,7 @@ object IEItems : ItemRegistry(InfinityExpansion2.instance, InfinityExpansion2.lo
         }
     }
 
-    val STORAGE_UNIT_5 by buildSlimefunItem<StorageUnit>(409_600) {
+    val STORAGE_UNIT_5 by storageUnit(409_600) {
         material = Material.OBSIDIAN.asMaterialType()
         itemGroup = IEItemGroups.STORAGE
         recipeType = IERecipeTypes.STORAGE_FORGE
@@ -2430,7 +2440,7 @@ object IEItems : ItemRegistry(InfinityExpansion2.instance, InfinityExpansion2.lo
         }
     }
 
-    val STORAGE_UNIT_6 by buildSlimefunItem<StorageUnit>(1_600_000_000) {
+    val STORAGE_UNIT_6 by storageUnit(1_600_000_000) {
         material = Material.CRYING_OBSIDIAN.asMaterialType()
         itemGroup = IEItemGroups.STORAGE
         recipeType = IERecipeTypes.STORAGE_FORGE
