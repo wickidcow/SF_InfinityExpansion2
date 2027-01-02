@@ -24,7 +24,7 @@ internal object StorageWithdrawal {
         persist: Runnable,
     ): Int {
         if (requested <= 0 || !cache.beginWithdrawal()) return 0
-        var reservedBalance = -1
+        var reservedBalance = -1L
         try {
             val template = cache.itemStack ?: return 0
             if (cache.amount <= 0 || template.type.isAir) return 0
@@ -41,7 +41,7 @@ internal object StorageWithdrawal {
                     else -> 0L
                 }
             }
-            val amount = minOf(originalBalance.toLong(), requested.toLong(), capacity,
+            val amount = minOf(originalBalance, requested.toLong(), capacity,
                 if (singleStack) stackLimit.toLong() else Int.MAX_VALUE.toLong()).toInt()
             if (amount <= 0) return 0
             val offers = Array((amount - 1) / stackLimit + 1) { index ->
@@ -89,7 +89,7 @@ internal object StorageWithdrawal {
             }
         }
 
-    private fun verifySource(cache: StorageCache, expected: Int, identity: ItemStack) {
+    private fun verifySource(cache: StorageCache, expected: Long, identity: ItemStack) {
         val current = cache.itemStack
         check(cache.amount == expected && current != null && identity.isSimilar(current)) {
             "Storage balance or identity changed during player withdrawal"
@@ -134,7 +134,7 @@ internal object StorageWithdrawal {
 
     private fun empty(stack: ItemStack?) = stack == null || stack.type.isAir || stack.amount == 0
 
-    private fun failClosed(cache: StorageCache, reservedBalance: Int, failure: Throwable): Nothing {
+    private fun failClosed(cache: StorageCache, reservedBalance: Long, failure: Throwable): Nothing {
         // Revoke any refund if a later read/save callback invalidated its receipt. Never increase
         // a balance that a callback reduced, invent an item refund, or overwrite player inventory.
         if (reservedBalance >= 0 && cache.amount > reservedBalance) cache.amount = reservedBalance

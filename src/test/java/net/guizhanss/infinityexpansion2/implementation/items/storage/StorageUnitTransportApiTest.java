@@ -21,5 +21,15 @@ class StorageUnitTransportApiTest {
             assertEquals(0, method.getParameterCount(), name);
         }
         assertEquals(int.class, storage.getMethod("getCapacity").getReturnType());
+        assertEquals(long.class, storage.getMethod("getCapacityLong").getReturnType());
+    }
+
+    @Test void legacyReadersNeverWrapAndCannotOverwriteALargeBalance() {
+        var cache = new StorageCache(null, 4_294_967_296L, 8_589_934_592L, true);
+        assertEquals(Integer.MAX_VALUE, cache.getAmount());
+        assertEquals(Integer.MAX_VALUE, cache.getLimit());
+        assertThrows(IllegalStateException.class, () -> cache.setAmount(cache.getAmount()));
+        assertEquals(4_294_967_296L, cache.getAmountLong());
+        assertEquals(8_589_934_592L, cache.getLimitLong());
     }
 }

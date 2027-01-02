@@ -2363,9 +2363,9 @@ object IEItems : ItemRegistry(InfinityExpansion2.instance, InfinityExpansion2.lo
 
     // One source for the registered tier limit and the lore on newly created units.
     // Existing inventory stacks and their serialized contents are never refreshed here.
-    private fun storageUnit(capacity: Int, configure: SlimefunItemBuilder.() -> Unit) =
+    private fun storageUnit(capacity: Long, configure: SlimefunItemBuilder.() -> Unit) =
         buildSlimefunItem<StorageUnit>(capacity) {
-            +InfinityExpansion2.localization.getLore("storage.capacity", StorageReadout.number(capacity.toLong()))
+            +InfinityExpansion2.localization.getLore("storage.capacity", StorageReadout.number(capacity))
             configure()
         }
 
@@ -2451,6 +2451,66 @@ object IEItems : ItemRegistry(InfinityExpansion2.instance, InfinityExpansion2.lo
             'I' means INFINITY_INGOT
             'V' means VOID_INGOT
             '5' means STORAGE_UNIT_5
+        }
+    }
+
+    // Legacy's Infinity Storage already exceeds the original tier 7 and 8 limits.
+    // Continue with successive powers of two through tier 9.
+    val STORAGE_UNIT_7 by storageUnit(2_147_483_648L) {
+        material = Material.CRIMSON_HYPHAE.asMaterialType()
+        itemGroup = IEItemGroups.STORAGE
+        recipeType = IERecipeTypes.STORAGE_FORGE
+        recipe = buildRecipe {
+            +"VAV"
+            +"NSN"
+            +"VOV"
+            'V' means VOID_INGOT
+            'A' means MACHINE_PLATE
+            'N' means MAGNONIUM
+            'S' means STORAGE_UNIT_6
+            'O' means MACHINE_CORE
+        }
+    }
+
+    val STORAGE_UNIT_8 by storageUnit(4_294_967_296L) {
+        material = Material.SCULK.asMaterialType()
+        itemGroup = IEItemGroups.STORAGE
+        recipeType = IERecipeTypes.STORAGE_FORGE
+        recipe = buildRecipe {
+            +"VQV"
+            +"VSV"
+            +"VQV"
+            'V' means VOID_INGOT
+            'Q' means COMPRESSED_COBBLESTONE_5
+            'S' means STORAGE_UNIT_7
+        }
+    }
+
+    val STORAGE_UNIT_9 by storageUnit(8_589_934_592L) {
+        material = Material.WARPED_HYPHAE.asMaterialType()
+        itemGroup = IEItemGroups.STORAGE
+        recipeType = IERecipeTypes.STORAGE_FORGE
+        recipe = buildRecipe {
+            +"IVI"
+            +"ISI"
+            +"IVI"
+            'I' means INFINITY_INGOT
+            'V' means VOID_INGOT
+            'S' means STORAGE_UNIT_8
+        }
+    }
+
+    val STORAGE_UNIT_10 by storageUnit(137_438_953_472L) {
+        material = Material.CRYING_OBSIDIAN.asMaterialType()
+        itemGroup = IEItemGroups.STORAGE
+        recipeType = IERecipeTypes.STORAGE_FORGE
+        recipe = buildRecipe {
+            +"III"
+            +"BSB"
+            +"III"
+            'I' means INFINITY_INGOT
+            'B' means VOID_BLOCK
+            'S' means STORAGE_UNIT_9
         }
     }
     //</editor-fold>

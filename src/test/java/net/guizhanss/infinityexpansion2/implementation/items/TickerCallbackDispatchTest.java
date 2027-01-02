@@ -208,6 +208,23 @@ class TickerCallbackDispatchTest {
     }
 
     @ParameterizedTest @EnumSource(Entry.class)
+    void largeStoragePersistsTheFullDebitBeforeCreditingOutput(Entry entry) throws Exception {
+        long limit = 137_438_953_472L;
+        var cache = new StorageCache(new ItemStack(Material.STONE), limit, limit, false);
+        var machine = unit(cache);
+        int output = machine.getOutputSlots()[0];
+        doAnswer(call -> {
+            assertEquals(Long.toString(limit - 64), saved.get(StorageUnit.BS_AMOUNT));
+            slots.put(output, ((ItemStack) call.getArgument(0)).clone());
+            return null;
+        }).when(menu).pushItem(any(ItemStack.class), any(int[].class));
+        tick(ticker(machine), machine, entry);
+        assertEquals(limit - 64, cache.getAmountLong());
+        assertEquals(limit, cache.getAmountLong() + slots.get(output).getAmount());
+        assertFalse(cache.hasBlockedTransfer());
+    }
+
+    @ParameterizedTest @EnumSource(Entry.class)
     void storageProducesOneStackWithOneConservedDebit(Entry entry) throws Exception {
         var template = new ItemStack(Material.STONE);
         var cache = new StorageCache(template, 96, 1024, false);

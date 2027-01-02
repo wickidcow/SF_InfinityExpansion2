@@ -13,6 +13,7 @@ import net.guizhanss.infinityexpansion2.core.persistent.PersistentStorageCacheTy
 import net.guizhanss.infinityexpansion2.core.services.LocalizationService;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,6 +60,63 @@ class StorageForgeUpgradeTest {
         assertEquals(64_000, cache.getLimit());
         assertTrue(cache.getVoidExcess());
         assertEquals(new ItemStack(Material.COBBLESTONE), cache.getItemStack());
+    }
+
+    @Test
+    void fullLegacyAndLargeUnitsUpgradeWithoutLosingHighBitsOrChangingTheSource() {
+        var item = new ItemStack(Material.DIAMOND);
+        item.editMeta(meta -> meta.getPersistentDataContainer().set(
+            new org.bukkit.NamespacedKey("test", "owner"), PersistentDataType.LONG, 9_000_000_001L));
+        long[] limits = {1_600_000_000L, 2_147_483_648L, 4_294_967_296L, 8_589_934_592L, 137_438_953_472L};
+        for (int i = 1; i < limits.length; i++) {
+            long amount = limits[i - 1];
+            var old = unitWith(item, amount, amount, true);
+            var before = old.clone();
+            assertCountTypes(old, i == 1 ? PersistentDataType.INTEGER : PersistentDataType.LONG);
+            var upgraded = StorageForge.transferContents(new ItemStack[]{old}, new ItemStack(Material.BARREL), limits[i]);
+            assertNotNull(upgraded);
+            assertCountTypes(upgraded, PersistentDataType.LONG);
+            var cache = StorageCacheRecovery.INSTANCE.readShell(upgraded, upgraded.getItemMeta());
+            assertNotNull(cache);
+            assertEquals(amount, cache.getAmountLong());
+            assertEquals(limits[i], cache.getLimitLong());
+            assertEquals(item, cache.getItemStack());
+            assertTrue(cache.getVoidExcess());
+            assertEquals(before, old);
+            assertNull(StorageForge.transferContents(new ItemStack[]{upgraded},
+                new ItemStack(Material.BARREL), amount - 1));
+        }
+    }
+
+    @Test
+    void emptyLargeUnitRetainsItsTypeAndRejectsInconsistentCountWidths() {
+        var old = unitWith(new ItemStack(Material.DIAMOND), 0L, 4_294_967_296L, true);
+        assertCountTypes(old, PersistentDataType.LONG);
+        var upgraded = StorageForge.transferContents(new ItemStack[]{old}, new ItemStack(Material.BARREL), 8_589_934_592L);
+        assertNotNull(upgraded);
+        assertEquals(0L, read(upgraded).getAmountLong());
+        assertEquals(8_589_934_592L, read(upgraded).getLimitLong());
+        assertTrue(read(upgraded).getVoidExcess());
+        assertEquals(new ItemStack(Material.DIAMOND), read(upgraded).getItemStack());
+
+        var key = StorageUnit.Companion.getSTORAGE_KEY();
+        var meta = old.getItemMeta();
+        var nested = meta.getPersistentDataContainer().get(key, PersistentDataType.TAG_CONTAINER);
+        var amount = nested.getKeys().stream().filter(k -> k.getKey().equals("amount")).findFirst().orElseThrow();
+        nested.set(amount, PersistentDataType.INTEGER, 0);
+        meta.getPersistentDataContainer().set(key, PersistentDataType.TAG_CONTAINER, nested);
+        old.setItemMeta(meta);
+        assertNull(StorageForge.transferContents(new ItemStack[]{old}, new ItemStack(Material.BARREL), 8_589_934_592L));
+    }
+
+    private static void assertCountTypes(ItemStack unit, PersistentDataType<?, ?> type) {
+        var nested = unit.getItemMeta().getPersistentDataContainer().get(
+            StorageUnit.Companion.getSTORAGE_KEY(), PersistentDataType.TAG_CONTAINER);
+        assertNotNull(nested);
+        for (String name : new String[]{"amount", "max_amount"}) {
+            var key = nested.getKeys().stream().filter(k -> k.getKey().equals(name)).findFirst().orElseThrow();
+            assertTrue(nested.has(key, type), name);
+        }
     }
 
     @Test
@@ -290,7 +348,7 @@ class StorageForgeUpgradeTest {
         return unit;
     }
 
-    private static ItemStack unitWith(ItemStack stored, int amount, int limit, boolean voidExcess) {
+    private static ItemStack unitWith(ItemStack stored, long amount, long limit, boolean voidExcess) {
         var unit = new ItemStack(Material.BARREL);
         var meta = unit.getItemMeta();
         PersistentDataAPI.set(meta, StorageUnit.Companion.getSTORAGE_KEY(), PersistentStorageCacheType.getTYPE(),

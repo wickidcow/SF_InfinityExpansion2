@@ -32,7 +32,8 @@ class StorageReadoutTest {
     }
 
     @Test void allTiersIncludeOutputExactlyOnceEvenWithFullReserve() {
-        for (int limit : new int[]{1024, 6400, 25600, 102400, 409600, 1600000000}) {
+        for (long limit : new long[]{1024, 6400, 25600, 102400, 409600, 1_600_000_000L,
+                2_147_483_648L, 4_294_967_296L, 8_589_934_592L, 137_438_953_472L}) {
             for (int n : new int[]{1, 16, 64}) {
                 var item = new ItemStack(Material.STONE);
                 var output = new ItemStack(Material.STONE, n);
@@ -41,9 +42,9 @@ class StorageReadoutTest {
                 assertEquals(0, cache.increaseAmount(n));
                 for (int i = 0; i < 5; i++) {
                     var view = StorageReadout.read(cache, output);
-                    assertEquals((long) limit + n, view.total());
+                    assertEquals(limit + n, view.total());
                     assertEquals(limit, view.capacity());
-                    assertEquals(limit, cache.getAmount());
+                    assertEquals(limit, cache.getAmountLong());
                     assertSame(item, cache.getItemStack());
                     assertEquals(n, output.getAmount());
                 }

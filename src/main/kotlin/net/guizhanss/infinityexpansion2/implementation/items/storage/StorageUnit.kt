@@ -23,7 +23,7 @@ import net.guizhanss.guizhanlib.kt.slimefun.extensions.position
 import net.guizhanss.guizhanlib.kt.slimefun.items.builder.asMaterialType
 import net.guizhanss.guizhanlib.kt.slimefun.utils.getBlockMenu
 import net.guizhanss.guizhanlib.kt.slimefun.utils.setBoolean
-import net.guizhanss.guizhanlib.kt.slimefun.utils.setInt
+import net.guizhanss.guizhanlib.kt.slimefun.utils.setString
 import net.guizhanss.guizhanlib.slimefun.machines.MenuBlock
 import net.guizhanss.infinityexpansion2.InfinityExpansion2
 import net.guizhanss.infinityexpansion2.core.debug.DebugCase
@@ -54,8 +54,11 @@ class StorageUnit(
     itemStack: SlimefunItemStack,
     recipeType: RecipeType,
     recipe: Array<out ItemStack?>,
-    val capacity: Int,
+    @get:JvmName("getCapacityLong") val capacity: Long,
 ) : MenuBlock(itemGroup, itemStack, recipeType, recipe), InformationalRecipeDisplayItem, DistinctiveItem {
+
+    // Retain the int JVM contract for existing Networks adapters.
+    fun getCapacity() = capacity.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     init {
         addItemHandler(object : BlockTicker() {
@@ -272,7 +275,7 @@ class StorageUnit(
         val shell: ItemStack
         val remainder: Int
         val physicalSources: Map<Int, ItemStack?>
-        val initialAmount: Int
+        val initialAmount: Long
         val initialTemplate: ItemStack?
         val initialVoid = cache.voidExcess
 
@@ -566,7 +569,7 @@ class StorageUnit(
             _caches[position] = cache
         } catch (failure: RuntimeException) {
             // A sentinel is never persisted. Retain the original object on a conflicting reload.
-            val held = current ?: StorageCache(null, amount?.toIntOrNull() ?: -1, capacity, void == "true")
+            val held = current ?: StorageCache(null, amount?.toLongOrNull() ?: -1L, capacity, void == "true")
             held.blockUnverifiedTransfer()
             held.pendingPlacement = null
             _caches[position] = held
@@ -660,16 +663,16 @@ class StorageUnit(
             return lang.getGuiItem(
                 Material.BARREL.asMaterialType(), "storage_amount",
                 lang.getLore("storage.total", StorageReadout.number(view.total())),
-                lang.getLore("storage.reserve", StorageReadout.number(view.reserve().toLong()),
-                    StorageReadout.number(view.capacity().toLong())),
+                lang.getLore("storage.reserve", StorageReadout.number(view.reserve()),
+                    StorageReadout.number(view.capacity())),
                 ready, voidStatus(view.voidExcess())
             ).toDisplayItem()
         }
 
-        private fun capacityItem(capacity: Int) = InfinityExpansion2.localization.getGuiItem(
+        private fun capacityItem(capacity: Long) = InfinityExpansion2.localization.getGuiItem(
             Material.BARREL.asMaterialType(),
             "storage_capacity",
-            "&7${StorageReadout.number(capacity.toLong())}"
+            "&7${StorageReadout.number(capacity)}"
         ).toDisplayItem()
 
         // per player interaction cd
@@ -734,7 +737,7 @@ class StorageUnit(
         fun BlockMenu.outputItem(cache: StorageCache, amount: Int): ItemStack? {
             if (amount <= 0 || cache.hasBlockedTransfer() || cache.isEmpty()) return null
 
-            val decreaseAmount = amount.coerceAtMost(cache.amount)
+            val decreaseAmount = minOf(amount.toLong(), cache.amount).toInt()
             val item = cache.itemStack!!.edit { amount(decreaseAmount) }
             cache.amount -= decreaseAmount
             location.save(cache)
@@ -844,7 +847,7 @@ class StorageUnit(
          * Save the [StorageCache] to block storage.
          */
         private fun Location.save(cache: StorageCache) {
-            setInt(BS_AMOUNT, cache.amount)
+            setString(BS_AMOUNT, cache.amount.toString())
             setBoolean(BS_VOID, cache.voidExcess)
         }
 
@@ -863,7 +866,7 @@ class StorageUnit(
             val name = InfinityExpansion2.integrationService.getTranslatedItemName(request.player, identity)
             val total = InfinityExpansion2.localization.getLore("storage.total", StorageReadout.number(view.total()))
             val reserve = InfinityExpansion2.localization.getLore("storage.reserve",
-                StorageReadout.number(view.reserve().toLong()), StorageReadout.number(view.capacity().toLong()))
+                StorageReadout.number(view.reserve()), StorageReadout.number(view.capacity()))
             val other = if (view.separateOutput() == 0) "" else
                 " &7| " + InfinityExpansion2.localization.getLore("storage.other-output", view.separateOutput().toString())
             return "$name &7| $total &7| $reserve$other &7| $status"

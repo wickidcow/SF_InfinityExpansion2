@@ -12,10 +12,23 @@ import org.bukkit.inventory.meta.ItemMeta
 
 class StorageCache(
     stack: ItemStack?,
-    var amount: Int,
-    val limit: Int,
+    @get:JvmName("getAmountLong") @set:JvmName("setAmountLong") var amount: Long,
+    @get:JvmName("getLimitLong") val limit: Long,
     var voidExcess: Boolean,
 ) {
+
+    // Networks reads Integer values by reflection. Never wrap a large reserve to zero
+    // or use this bounded view for IE2 accounting, persistence or presentation.
+    constructor(stack: ItemStack?, amount: Int, limit: Int, voidExcess: Boolean) :
+        this(stack, amount.toLong(), limit.toLong(), voidExcess)
+
+    fun getAmount() = amount.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+    fun getLimit() = limit.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+
+    fun setAmount(value: Int) {
+        check(amount == getAmount().toLong()) { "Cannot replace a 64-bit storage balance through the legacy setter" }
+        amount = value.toLong()
+    }
 
     // Runtime ownership/incident guard only; preserve the existing storage data format.
     @Volatile internal var pendingPlacement: WeakReference<SlimefunBlockData>? = null
@@ -76,7 +89,7 @@ class StorageCache(
     fun wasInputCreditConsumed() = inputCreditConsumed
 
     @Synchronized
-    fun quarantineFailedInput(previousBalance: Int) {
+    fun quarantineFailedInput(previousBalance: Long) {
         // Do not preserve a possible double-credit or auto-refund an ambiguous source.
         if (amount > previousBalance) amount = previousBalance
         transferUnverified = true
@@ -127,7 +140,7 @@ class StorageCache(
             return _meta
         }
 
-    fun isEmpty() = amount == 0 || itemStack.isAir()
+    fun isEmpty() = amount == 0L || itemStack.isAir()
 
     /** A positive legacy balance without its identity is not empty, seedable storage. */
     fun hasUnassignedItems() = amount > 0 && itemStack.isAir()
@@ -164,14 +177,9 @@ class StorageCache(
         } else if (hasBlockedTransfer()) {
             return amount
         }
-        val newAmount: Long = this.amount.toLong() + amount.toLong()
-        if (newAmount > limit) {
-            this.amount = limit
-            if (!voidExcess) return (newAmount - limit).toInt()
-        } else {
-            this.amount = newAmount.toInt()
-        }
-        return 0
+        val accepted = minOf(amount.toLong(), limit - this.amount).toInt()
+        this.amount += accepted
+        return if (voidExcess) 0 else amount - accepted
     }
 
     /**
@@ -189,7 +197,7 @@ class StorageCache(
         val liveTemplate = itemStack?.clone()
         val absorbed = if (output != null && !output.isAir() && output.amount > 0
             && liveTemplate != null && liveTemplate.isSimilar(output)) {
-            minOf(output.amount.toLong(), (limit.toLong() - amount.toLong()).coerceAtLeast(0L)).toInt()
+            minOf(output.amount.toLong(), limit - amount).toInt()
         } else 0
         return StorageCache(liveTemplate, amount + absorbed, limit, voidExcess) to absorbed
     }

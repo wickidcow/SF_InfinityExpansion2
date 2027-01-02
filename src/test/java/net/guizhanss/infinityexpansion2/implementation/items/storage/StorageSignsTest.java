@@ -68,6 +68,16 @@ class StorageSignsTest {
         assertTrue(cache.getVoidExcess());
     }
 
+    @Test void tierTenTotalsFitBothSignWidthsWithoutRounding() {
+        var cache = new StorageCache(new ItemStack(Material.STONE), 137_438_953_472L, 137_438_953_472L, false);
+        var ready = new ItemStack(Material.STONE, 64);
+        assertEquals("137,438,953,536", StorageSigns.lines(cache, ready, false)[3]);
+        assertArrayEquals(new String[]{"Stone", "", "Total", "8589934592"},
+            StorageSigns.lines(new StorageCache(ready, 8_589_934_592L, 8_589_934_592L, false), null, true));
+        assertArrayEquals(new String[]{"Stone", "Total", "137,438,", "953,536"},
+            StorageSigns.lines(cache, ready, true));
+    }
+
     @Test void unavailableRecordsNeverClaimAnEmptyBalance() {
         assertEquals("Check", StorageSigns.lines(new StorageCache(null, 7, 10, false), null, false)[0]);
         assertEquals("Check", StorageSigns.lines(

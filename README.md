@@ -22,6 +22,24 @@ This fork additionally focuses on helping existing servers move from **InfinityE
 
 Browse Mob Data Cards through **All Mobs / Passive / Neutral / Hostile / Boss** in the Slimefun guide. Choose alphabetical order (the default) or restore your card-file order with `mob-simulation.guide.sort-order: config`; `yaml` is also accepted. Every category can be shown or hidden independently. Ordinary cards use iron/copper/diamond/netherite chestplates by category and refresh as players encounter them; custom artwork, names, colors, identities and quantities are preserved. See [guide sorting, categories, and card materials](docs/SMARTSPAWNER_CARDS.md#slimefun-guide-categories) for the settings to merge into your existing configuration, then restart the server.
 
+## Storage Units
+
+Use the Storage Forge to craft tier 1 and upgrade one tier at a time. Place the previous unit in the center and follow the recipe in the Slimefun guide. Empty the Forge output slot before upgrading a filled unit. The upgrade keeps the stored item, its metadata, the reserve count and the Void Excess setting.
+
+| Tier | Reserve capacity | Tier | Reserve capacity |
+|---|---:|---|---:|
+| 1 | 1,024 | 6 | 1,600,000,000 |
+| 2 | 6,400 | 7 | 2,147,483,648 |
+| 3 | 25,600 | 8 | 4,294,967,296 |
+| 4 | 102,400 | 9 | 8,589,934,592 |
+| 5 | 409,600 | 10 | 137,438,953,472 |
+
+The menu total includes matching items already in the output slot. Those items have already left the reserve. Networks 1.0.78 reads a maximum of 2,147,483,647 for the reserve and capacity. Check the IE2 menu for the exact count on larger units.
+
+Tiers 1–6 keep their Legacy recipes, IDs and saved integer fields. Tiers 7–10 use 64-bit counts. Back up the world, Slimefun data and player inventories before upgrading. If you need to roll back after using the new tiers, restore the matching backup with the older plugin.
+
+The higher tiers adapt [Boomer-1’s storage upgrades](https://github.com/Boomer-1/InfinityExpansion2/commit/7e3e90a40648b677b0e23ca443a6dcd69577c19d). Legacy uses larger capacities for tiers 7 and 8 so a full IE1 Infinity Storage can continue upgrading.
+
 ## 🔄 IE1 → IE2 migration support
 
 The maintained fork adds:

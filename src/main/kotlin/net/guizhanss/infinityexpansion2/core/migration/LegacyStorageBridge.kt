@@ -53,7 +53,7 @@ object LegacyStorageBridge {
     fun writeModern(target: ItemStack, targetId: String, legacy: LegacyStorageContents): Boolean {
         val storage = SlimefunItem.getById(targetId) as? StorageUnit ?: return false
         val item = legacy.item?.clone()?.apply { amount = 1 }
-        val amount = legacy.amount.coerceAtMost(storage.capacity)
+        val amount = legacy.amount.toLong().coerceAtMost(storage.capacity)
         val cache = StorageCache(item, amount, storage.capacity, legacy.voidExcess)
 
         val meta = target.itemMeta

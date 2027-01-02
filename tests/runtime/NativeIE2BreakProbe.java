@@ -9,7 +9,6 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import me.mrCookieSlime.Slimefun.api.inventory.BlockMenu;
@@ -46,7 +45,11 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
     private PersistentDataType<?, ?> storageType;
     private Player player;
     private String phase;
-    private int capacity;
+    // Run the same break, rollback, placement and restart checks on a full tier 10
+    // with -Die2.break.large=true. The default retains the tier 1 output-only case.
+    private final boolean large = Boolean.getBoolean("ie2.break.large");
+    private long capacity;
+    private long placedTotal() { return large ? capacity : 11L; }
     private int inputSlot;
     private int outputSlot;
     private Location active;
@@ -79,12 +82,11 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
                 try {
                     var plugin = Bukkit.getPluginManager().getPlugin("InfinityExpansion2");
                     if (plugin != null && plugin.isEnabled() && Slimefun.getRegistry() != null) {
-                        unit = Slimefun.getRegistry().getAllSlimefunItems().stream()
-                            .filter(i -> i.getClass().getName().equals(STORAGE_CLASS))
-                            .sorted(Comparator.comparing(SlimefunItem::getId)).findFirst().orElse(null);
-                        if (unit != null) {
+                        unit = SlimefunItem.getById(large ? "IE_STORAGE_UNIT_10" : "IE_STORAGE_UNIT_1");
+                        if (unit != null && unit.getClass().getName().equals(STORAGE_CLASS)) {
                             cacheType = Class.forName(CACHE_CLASS, true, unit.getClass().getClassLoader());
-                            capacity = (int) unit.getClass().getMethod("getCapacity").invoke(unit);
+                            capacity = (long) unit.getClass().getMethod("getCapacityLong").invoke(unit);
+                            require(capacity == (large ? 137_438_953_472L : 1024L), "Unexpected tier capacity");
                             inputSlot = ((int[]) unit.getClass().getMethod("getInputSlots").invoke(unit))[0];
                             outputSlot = ((int[]) unit.getClass().getMethod("getOutputSlots").invoke(unit))[0];
                             // Reading the field avoids resolving unrelated optional SlimeHUD
@@ -209,7 +211,7 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
         return (Map<Object, Object>) unit.getClass().getMethod("getCaches").invoke(unit);
     }
     private Object cache(Location location) throws Exception { return caches().get(new BlockPosition(location)); }
-    private int amount(Object cache) throws Exception { return (int) cacheType.getMethod("getAmount").invoke(cache); }
+    private long amount(Object cache) throws Exception { return (long) cacheType.getMethod("getAmountLong").invoke(cache); }
     private ItemStack template(Object cache) throws Exception { return (ItemStack) cacheType.getMethod("getItemStack").invoke(cache); }
     @SuppressWarnings({"rawtypes", "unchecked"}) private Object decode(ItemStack shell) {
         return PersistentDataAPI.get(shell.getItemMeta(), storageKey, (PersistentDataType) storageType);
@@ -233,7 +235,7 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
         runCase(4, 23, 11, false, false, false, true, false);
         runCase(5, 23, 11, false, false, false, false, true);
         require(reentryVerified, "Actual world-spawn callback must reach reentry assertion");
-        require(placementShell != null, "Need verified shell from zero-cache case");
+        require(placementShell != null, "Need verified storage shell");
         active = null;
         player.getInventory().clear();
         player.getInventory().setItem(0, placementShell.clone());
@@ -242,12 +244,12 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
         player.sendMessage("NATIVEBREAK:place-ready");
     }
 
-    private void runCase(int index, int stored, int output, boolean voidExcess,
+    private void runCase(int index, long stored, int output, boolean voidExcess,
                          boolean foreign, boolean cancelSecond, boolean reentry,
                          boolean linkageAfterClear) throws Exception {
         active = cases.get(index);
         activeMenu = StorageCacheUtils.getMenu(active);
-        Object original = cacheType.getConstructor(ItemStack.class, int.class, int.class, boolean.class)
+        Object original = cacheType.getConstructor(ItemStack.class, long.class, long.class, boolean.class)
             .newInstance(token("stored", 1), stored, capacity, voidExcess);
         caches().put(new BlockPosition(active), original);
         ItemStack physicalOutput = token(foreign ? "foreign" : "stored", output);
@@ -329,10 +331,10 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
             if (packed != null) {
                 shells++;
                 require(actual.getAmount() == 1 && token("stored", 1).isSimilar(template(packed)), "Shell must retain exact stored owner");
-                require((int) cacheType.getMethod("getLimit").invoke(packed) == capacity
+                require((long) cacheType.getMethod("getLimitLong").invoke(packed) == capacity
                     && (boolean) cacheType.getMethod("getVoidExcess").invoke(packed) == voidExcess, "Shell must retain original limit/policy");
                 storedLedger += amount(packed);
-                if (index == 0) { placementShell = actual.clone(); entity.remove(); }
+                if (index == (large ? 1 : 0)) { placementShell = actual.clone(); entity.remove(); }
             } else if (token("input", 1).isSimilar(actual)) inputLedger += actual.getAmount();
             else if (token("foreign", 1).isSimilar(actual)) foreignLedger += actual.getAmount();
             else if (token("stored", 1).isSimilar(actual)) physicalLedger += actual.getAmount();
@@ -346,7 +348,7 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
                 "Only the attached wall sign may be mined");
         }
         require(shells == 1 && inputLedger == 3, "Exactly one shell and every physical input must survive");
-        require(storedLedger + physicalLedger == (long) stored + (foreign ? 0 : output), "Stored-owner quantity must be conserved");
+        require(storedLedger + physicalLedger == stored + (foreign ? 0 : output), "Stored-owner quantity must be conserved");
         require(foreignLedger == (foreign ? output : 0), "Foreign owner must remain physical and unchanged");
         require(cache(active) == null, "Successful break must retire the exact runtime cache");
         getLogger().info("PASS: native break case=" + index + " stored=" + storedLedger
@@ -386,7 +388,7 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
                 try {
                     if (StorageCacheUtils.getMenu(placedLocation()) != null && cache(placedLocation()) != null) {
                         verifyPlaced(); cancel();
-                        finish("PASS: verify independent-JVM placed-shell total=11 exact-identity=true");
+                        finish("PASS: verify independent-JVM placed-shell total=" + placedTotal() + " exact-identity=true");
                     } else if (++attempts > 120) throw new AssertionError("Placed storage did not reload");
                 } catch (Throwable failure) { cancel(); fail(failure); }
             }
@@ -406,7 +408,9 @@ public final class NativeIE2BreakProbe extends JavaPlugin implements Listener {
                 total += physical.getAmount();
             }
         }
-        require(total == 11, "Placed and restarted storage must retain exactly11 original items, found=" + total);
+        require(total == placedTotal(), "Expected " + placedTotal() + " placed items, found=" + total);
+        require(!(boolean) cacheType.getMethod("hasBlockedTransfer").invoke(restored), "Placed cache is held");
+        require((boolean) cacheType.getMethod("getVoidExcess").invoke(restored) == large, "Void Excess changed");
     }
 
     private void fail(Throwable failure) { failure.printStackTrace(); finish("FAIL: " + phase + " " + failure); }

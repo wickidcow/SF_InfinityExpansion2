@@ -20,6 +20,22 @@ class StorageCacheRecoveryTest {
 
     @AfterEach void teardown() { MockBukkit.unmock(); }
 
+    @Test void restartRequiresAnExactInRangeLongBalanceAndMatchingCache() {
+        long limit = 137_438_953_472L;
+        var full = recovery.restore(Long.toString(limit), "true", null, limit, diamond, null, false);
+        assertEquals(limit, full.getAmountLong());
+        assertEquals(limit, full.getLimitLong());
+        assertSame(full, recovery.restore(Long.toString(limit), "true", null, limit, diamond, full, false));
+        for (String damaged : new String[]{"137438953473", "9223372036854775808", "-4294967296"}) {
+            assertThrows(IllegalStateException.class,
+                () -> recovery.restore(damaged, "true", null, limit, diamond, null, false));
+        }
+        // Both numbers have the same low 32 bits.
+        assertThrows(IllegalStateException.class,
+            () -> recovery.restore("0", "true", null, limit, diamond, full, false));
+        assertEquals(limit, full.getAmountLong());
+    }
+
     @Test void onlyNewEmptyUnitsMayOmitBothKeys() {
         var fresh = recovery.restore(null, null, null, 1024, null, null, false);
         assertTrue(fresh.isEmpty());
