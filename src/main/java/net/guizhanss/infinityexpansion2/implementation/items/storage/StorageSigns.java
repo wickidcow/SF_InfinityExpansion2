@@ -137,8 +137,15 @@ final class StorageSigns {
         ItemStack identity = view.reserve() > 0 ? cache.getItemStack() : output;
         String name = view.total() == 0 ? "Empty" : itemName(identity);
         String[] label = wrap(name, narrow ? 9 : 14);
-        return new String[]{label[0], label[1],
-            view.separateOutput() == 0 ? "Total" : "Other +" + view.separateOutput(),
+        String status = view.separateOutput() == 0 ? "Total" : "Other +" + view.separateOutput();
+        // A hanging sign fits ten digits. Keep all digits of a tier 10 total
+        // by wrapping at a thousands separator and using one line for the name.
+        if (narrow && view.total() >= 10_000_000_000L) {
+            String total = StorageReadout.number(view.total());
+            int split = total.length() - 7;
+            return new String[]{label[0], status, total.substring(0, split), total.substring(split)};
+        }
+        return new String[]{label[0], label[1], status,
             narrow ? Long.toString(view.total()) : StorageReadout.number(view.total())};
     }
 

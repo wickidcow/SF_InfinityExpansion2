@@ -29,6 +29,17 @@ class StorageBreakSnapshotTest {
         return item;
     }
 
+    @Test void largeUnitPacksOnlyTheFreeSpaceAndKeepsTheRestPhysical() {
+        long limit = 137_438_953_472L;
+        var cache = new StorageCache(item("owner", 1), limit - 2, limit, true);
+        var snapshot = cache.snapshotPhysicalOutputForBreak(item("owner", 64));
+        assertEquals(2, snapshot.getSecond());
+        assertEquals(limit, snapshot.getFirst().getAmountLong());
+        assertEquals(limit - 2, cache.getAmountLong());
+        assertEquals(item("owner", 1), snapshot.getFirst().getItemStack());
+        assertTrue(snapshot.getFirst().getVoidExcess());
+    }
+
     @Test void fullVoidStorageReturnsAllPreviouslyDebitedPhysicalOutput() {
         var cache = new StorageCache(item("original", 1), 1000, 1000, true);
         var output = item("original", 64);

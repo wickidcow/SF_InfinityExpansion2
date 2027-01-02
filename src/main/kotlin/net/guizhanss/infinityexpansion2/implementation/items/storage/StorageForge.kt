@@ -210,7 +210,11 @@ class StorageForge(
          * unit holds items, or the stored amount exceeds [capacity].
          */
         @JvmStatic
-        fun transferContents(input: Array<ItemStack?>, output: ItemStack, capacity: Int): ItemStack? {
+        fun transferContents(input: Array<ItemStack?>, output: ItemStack, capacity: Int): ItemStack? =
+            transferContents(input, output, capacity.toLong())
+
+        @JvmStatic
+        fun transferContents(input: Array<ItemStack?>, output: ItemStack, capacity: Long): ItemStack? {
             if (capacity <= 0) return null
 
             val stored = mutableListOf<StorageCache>()

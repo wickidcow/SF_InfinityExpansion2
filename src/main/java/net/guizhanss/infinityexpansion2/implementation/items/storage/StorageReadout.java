@@ -7,22 +7,22 @@ import org.bukkit.inventory.ItemStack;
  * already left that reserve and the input still belongs to the depositor.
  * Never use these figures for persistence, transfer limits or break drops.
  */
-public record StorageReadout(int reserve, int capacity, int output, int separateOutput, boolean voidExcess) {
+public record StorageReadout(long reserve, long capacity, int output, int separateOutput, boolean voidExcess) {
     public static StorageReadout read(StorageCache cache, ItemStack physicalOutput) {
         if (cache.hasBlockedTransfer() || cache.hasUnassignedItems()) return null;
 
-        int reserve = cache.getAmount();
+        long reserve = cache.getAmountLong();
         int ready = physicalOutput == null || physicalOutput.getType().isAir()
             ? 0 : Math.max(0, physicalOutput.getAmount());
         // A drained cache can remember a stale template, or have none after reload.
         // Never merge two owners' stacks just because they have the same material.
         boolean separate = ready > 0 && reserve > 0 && !cache.matches(physicalOutput);
-        return new StorageReadout(reserve, cache.getLimit(), separate ? 0 : ready,
+        return new StorageReadout(reserve, cache.getLimitLong(), separate ? 0 : ready,
             separate ? ready : 0, cache.getVoidExcess());
     }
 
     public long total() {
-        return (long) reserve + output;
+        return reserve + output;
     }
 
     /** Group nonnegative quantities without allocating a Formatter on every viewed tick. */

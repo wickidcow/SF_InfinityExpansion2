@@ -3,7 +3,7 @@ package net.guizhanss.infinityexpansion2.implementation.items.storage;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
-import java.util.function.IntSupplier;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
@@ -22,11 +22,11 @@ public final class StorageOutputReceipt {
 
     public static int transfer(
         @NotNull ItemStack cacheTemplate,
-        int sourceAmount,
+        long sourceAmount,
         @NotNull Supplier<@Nullable ItemStack> readSourceTemplate,
         @NotNull Supplier<@Nullable ItemStack> readOutput,
         @NotNull IntFunction<@Nullable ItemStack> reserveAndPersist,
-        @NotNull IntSupplier readSourceAmount,
+        @NotNull LongSupplier readSourceAmount,
         @NotNull Consumer<@NotNull ItemStack> insertOutput,
         @NotNull Runnable markDirty,
         @NotNull Runnable quarantine
@@ -59,7 +59,7 @@ public final class StorageOutputReceipt {
         if (max <= 0 || previous >= max) {
             return 0;
         }
-        final int request = Math.min(sourceAmount, max - previous);
+        final int request = (int) Math.min(sourceAmount, max - previous);
         if (request <= 0) {
             return 0;
         }
@@ -72,13 +72,13 @@ public final class StorageOutputReceipt {
                 throw new IllegalStateException("Ticker source returned an unverified output reservation");
             }
             final int delivered = reserved.getAmount();
-            verifySource(readSourceAmount.getAsInt(), sourceAmount, delivered);
+            verifySource(readSourceAmount.getAsLong(), sourceAmount, delivered);
             verifyTemplate(readSourceTemplate.get(), expected);
             insertOutput.accept(reserved.clone()); // Pusher may mutate the offer.
             verifyPhysical(readOutput.get(), original, reserved, delivered);
             markDirty.run();
             verifyPhysical(readOutput.get(), original, reserved, delivered);
-            verifySource(readSourceAmount.getAsInt(), sourceAmount, delivered);
+            verifySource(readSourceAmount.getAsLong(), sourceAmount, delivered);
             verifyTemplate(readSourceTemplate.get(), expected);
             return delivered;
         } catch (RuntimeException | LinkageError failure) {
@@ -92,7 +92,7 @@ public final class StorageOutputReceipt {
         }
     }
 
-    private static void verifySource(int observed, int previous, int delivered) {
+    private static void verifySource(long observed, long previous, int delivered) {
         if (observed != previous - delivered) {
             throw new IllegalStateException("Ticker cache balance changed after its output debit");
         }

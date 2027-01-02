@@ -33,6 +33,15 @@ class StorageWithdrawalTest {
         MockBukkit.unmock();
     }
 
+    @Test void fullInventoryWithdrawalKeepsTheHighBitsOfTheRemainingReserve() {
+        long limit = 137_438_953_472L;
+        var cache = new StorageCache(new ItemStack(Material.STONE), limit, limit, false);
+        int delivered = StorageWithdrawal.transferAll(cache, inventory);
+        assertEquals(inventory.getStorageContents().length * 64, delivered);
+        assertEquals(limit, cache.getAmountLong() + total(Material.STONE));
+        assertFalse(cache.hasBlockedTransfer());
+    }
+
     @Test
     void partiallyAcceptedStackIsDeductedFromStorage() {
         fill(Material.STONE, 64);

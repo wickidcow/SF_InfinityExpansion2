@@ -68,8 +68,8 @@ final class HistoricalStorageLorePreview {
             }
             StorageCache cache = PersistentDataAPI.get(originalMeta,
                 StorageUnit.Companion.getSTORAGE_KEY(), PersistentStorageCacheType.getTYPE());
-            if (cache == null || cache.getAmount() <= 0 || cache.getLimit() <= 0
-                    || cache.getAmount() > cache.getLimit()
+            if (cache == null || cache.getAmountLong() <= 0 || cache.getLimitLong() <= 0
+                    || cache.getAmountLong() > cache.getLimitLong()
                     || cache.getItemStack() == null || cache.getItemStack().getType().isAir()) {
                 return null;
             }
@@ -79,7 +79,7 @@ final class HistoricalStorageLorePreview {
             var storedName = ItemUtils.getItemName(cache.getItemStack());
             String[] values = {
                 storedName,
-                cache.getAmount() + " / " + cache.getLimit(),
+                cache.getAmountLong() + " / " + cache.getLimitLong(),
                 cache.getVoidExcess() ? Strings.INSTANCE.getCHECK() : Strings.INSTANCE.getCROSS()
             };
             var oldLines = translatedLore("zh-CN", values);
@@ -112,7 +112,7 @@ final class HistoricalStorageLorePreview {
         return lines.size() == 1 && !hasRichDisplay(lines.getFirst())
             && Objects.equals(lines, unit.getItem().getItemMeta().lore())
             && PlainTextComponentSerializer.plainText().serialize(lines.getFirst())
-                .equals("Reserve capacity " + StorageReadout.number(unit.getCapacity()) + " items");
+                .equals("Reserve capacity " + StorageReadout.number(unit.getCapacityLong()) + " items");
     }
 
     private static boolean hasRichDisplay(Component value) {

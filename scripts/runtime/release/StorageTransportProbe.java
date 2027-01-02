@@ -231,15 +231,16 @@ public final class StorageTransportProbe extends JavaPlugin {
     }
 
     private void checkCapacityLore() {
-        int[] limits = {1024, 6400, 25600, 102400, 409600, 1600000000};
+        long[] limits = {1024, 6400, 25600, 102400, 409600, 1_600_000_000L,
+            2_147_483_648L, 4_294_967_296L, 8_589_934_592L, 137_438_953_472L};
         for (int i = 0; i < limits.length; i++) {
             var tier = (StorageUnit) SlimefunItem.getById("IE_STORAGE_UNIT_" + (i + 1));
-            require(tier.getCapacity() == limits[i] && lore(tier.getItem()).contains(
+            require(tier.getCapacityLong() == limits[i] && lore(tier.getItem()).contains(
                 "Reserve capacity " + format(limits[i]) + " items"), "registered capacity on tier " + (i + 1));
         }
     }
 
-    private static String format(int n) { return String.format(java.util.Locale.US, "%,d", n); }
+    private static String format(long n) { return String.format(java.util.Locale.US, "%,d", n); }
     private static String lore(ItemStack item) {
         return item.getItemMeta().lore().stream()
             .map(c -> PlainTextComponentSerializer.plainText().serialize(c))

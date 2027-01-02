@@ -188,6 +188,7 @@ public final class NativeModernizationProbe extends JavaPlugin implements Listen
         checkNativeHistoricalChineseStorageSafety();
         checkNativeGeoQuarryRegisteredTemplateParity();
         checkNativeForgeLedger(menu);
+        checkLargeStorageUpgrades(menu);
         checkRegisteredForgeClick();
         var oscillator=Oscillator.Companion.getItem("DIAMOND");
         require(oscillator.getType()==Material.DIAMOND,"native oscillator material conversion");
@@ -850,6 +851,63 @@ public final class NativeModernizationProbe extends JavaPlugin implements Listen
         results.add("PASS " + phase
             + ": real SMALL_URANIUM cheat, GEO guide display, GeoQuarry.process,"
             + " world entity and inventory transfer preserve metadata across restart");
+    }
+
+    /** Use the installed Forge button and persist each result in a physical workbench input. */
+    private void checkLargeStorageUpgrades(me.mrCookieSlime.Slimefun.api.inventory.BlockMenu workbench) {
+        var forge = (StorageForge) SlimefunItem.getById("IE_STORAGE_FORGE");
+        var menu = StoredBlockLookup.getInventory(forgeLocation);
+        var layout = MenuLayout.Companion.getCRAFTING_DEFAULT();
+        int[] inputs = layout.getInputSlots();
+        int output = layout.getOutputSlots()[0];
+        var handler = menu.getMenuClickHandler(forge.getCraftSlot());
+        var player = forgeClickProbePlayer();
+        var identity = new ItemStack(Material.DIAMOND);
+        identity.editMeta(m -> m.getPersistentDataContainer().set(OWNER, PersistentDataType.LONG, 9_000_000_001L));
+        for (int tier = 7; tier <= 10; tier++) {
+            var source = (StorageUnit) SlimefunItem.getById("IE_STORAGE_UNIT_" + (tier - 1));
+            var target = (StorageUnit) SlimefunItem.getById("IE_STORAGE_UNIT_" + tier);
+            long amount = source.getCapacityLong();
+            require(target.getCapacityLong() > amount, "increasing capacity for tier " + tier);
+            var recipes = forge.getRecipes().stream()
+                .filter(r -> SlimefunItem.getByItem(r.getOutput()) == target).toList();
+            require(recipes.size() == 1, "exactly one Forge recipe for tier " + tier);
+            var ingredients = recipes.getFirst().getInput();
+            require(ingredients.length == 9 && SlimefunItem.getByItem(ingredients[4]) == source,
+                "previous tier in the center of the Forge");
+            int savedSlot = 9 + tier - 7;
+            if (phase.equals("seed")) {
+                for (int i = 0; i < inputs.length; i++) {
+                    var stack = mutableRecipeStack(ingredients[i]);
+                    if (i == 4) {
+                        var meta = stack.getItemMeta();
+                        PersistentDataAPI.set(meta, StorageUnit.Companion.getSTORAGE_KEY(),
+                            PersistentStorageCacheType.getTYPE(), new StorageCache(identity, amount, amount, true));
+                        require(stack.setItemMeta(meta), "full source ledger");
+                    }
+                    menu.replaceExistingItem(inputs[i], stack);
+                }
+                handler.onClick(player, forge.getCraftSlot(), menu.getItemInSlot(forge.getCraftSlot()),
+                    new ClickAction(false, false));
+                var result = menu.getItemInSlot(output);
+                require(result != null && SlimefunItem.getByItem(result) == target, "Forge result tier " + tier);
+                for (int slot : inputs) {
+                    var remaining = menu.getItemInSlot(slot);
+                    require(remaining == null || remaining.getType().isAir(), "ingredient consumed once");
+                }
+                workbench.replaceExistingItem(savedSlot, result.clone());
+                menu.replaceExistingItem(output, new ItemStack(Material.AIR));
+                workbench.markDirty();
+            }
+            var stored = workbench.getItemInSlot(savedSlot);
+            require(stored != null && stored.getAmount() == 1 && SlimefunItem.getByItem(stored) == target,
+                "saved single unit for tier " + tier);
+            var cache = PersistentDataAPI.get(stored.getItemMeta(), StorageUnit.Companion.getSTORAGE_KEY(),
+                PersistentStorageCacheType.getTYPE());
+            require(cache != null && cache.getAmountLong() == amount && cache.getLimitLong() == target.getCapacityLong()
+                && cache.getVoidExcess() && identity.equals(cache.getItemStack()), "full balance and owner on tier " + tier);
+        }
+        results.add("PASS " + phase + ": full tier 6–9 Forge upgrades preserve item metadata, counts and Void Excess");
     }
 
     private void checkNativeForgeLedger(me.mrCookieSlime.Slimefun.api.inventory.BlockMenu menu) throws Exception {

@@ -30,11 +30,11 @@ public final class StorageInputReceipt {
 
         if (!cache.beginInputReceipt()) return 0;
 
-        int balanceAtEntry = 0;
+        long balanceAtEntry = 0;
         boolean balanceCaptured = false;
         boolean sourceMayHaveChanged = false;
         try {
-            balanceAtEntry = cache.getAmount();
+            balanceAtEntry = cache.getAmountLong();
             balanceCaptured = true;
             final boolean voidAtEntry = cache.getVoidExcess();
             final ItemStack templateAtEntry = detached(cache.getItemStack());
@@ -46,16 +46,16 @@ public final class StorageInputReceipt {
             if (original == null || original.getAmount() <= 0) return 0;
             if (!cache.isEmpty() && !cache.matches(original)) return 0;
 
-            int before = cache.getAmount();
-            int limit = cache.getLimit();
+            long before = cache.getAmountLong();
+            long limit = cache.getLimitLong();
             if (before < 0 || before > limit || limit < 0) {
                 throw new IllegalStateException("Invalid IE2 storage balance or capacity");
             }
 
-            int available = cache.getVoidExcess()
+            long available = cache.getVoidExcess()
                 ? original.getAmount() // Preserve intentional overflow voiding.
                 : Math.max(0, limit - before);
-            int planned = Math.min(original.getAmount(), available);
+            int planned = (int) Math.min(original.getAmount(), available);
             if (planned <= 0) return 0;
 
             ItemStack expectedRemainder = original.getAmount() == planned
@@ -83,11 +83,11 @@ public final class StorageInputReceipt {
 
             // Recheck after template persistence and block-storage callbacks.
             requireSlot(expectedRemainder, sourceReader.get());
-            long expectedBalance = Math.min((long) limit, (long) before + planned);
+            long expectedBalance = before + Math.min(limit - before, planned);
             // The cache's memoized ItemMeta can be stale after a callback mutates
             // the live ItemStack in place. Compare the actual template too.
             ItemStack storedTemplate = cache.getItemStack();
-            if (cache.getAmount() != expectedBalance || !cache.matches(original)
+            if (cache.getAmountLong() != expectedBalance || !cache.matches(original)
                 || storedTemplate == null ||
                 !(storedTemplate.isSimilar(original) || StorageItemPresentation.matchesRegistered(storedTemplate, original))
                 || cache.getVoidExcess() != voidAtEntry) {
@@ -111,8 +111,8 @@ public final class StorageInputReceipt {
     }
 
     private static void requirePrecreditState(
-        StorageCache cache, int balance, boolean voidExcess, ItemStack template) {
-        if (cache.getAmount() != balance || cache.getVoidExcess() != voidExcess) {
+        StorageCache cache, long balance, boolean voidExcess, ItemStack template) {
+        if (cache.getAmountLong() != balance || cache.getVoidExcess() != voidExcess) {
             throw new IllegalStateException("IE2 cached balance or void-excess policy changed during input debit");
         }
         requireTemplate(template, cache.getItemStack());

@@ -34,6 +34,20 @@ class StorageInputReceiptTest {
         MockBukkit.unmock();
     }
 
+    @Test void depositsRespectTheActualSpaceAboveTheIntegerBoundary() {
+        long limit = 137_438_953_472L;
+        cache = new StorageCache(new ItemStack(Material.DIAMOND), limit - 3, limit, false);
+        assertEquals(3, transfer(physical::set, () -> {}));
+        assertEquals(5, physical.get().getAmount());
+        assertEquals(limit, cache.getAmountLong());
+        assertEquals(0, transfer(physical::set, () -> {}));
+        cache.setVoidExcess(true);
+        assertEquals(5, transfer(physical::set, () -> {}));
+        assertNull(physical.get());
+        assertEquals(limit, cache.getAmountLong());
+        assertFalse(cache.hasBlockedTransfer());
+    }
+
     @Test
     void detachedReaderMustRemoveExactlyEightBeforeCreditingEight() {
         assertEquals(8, transfer(physical::set, () -> {}));
